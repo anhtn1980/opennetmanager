@@ -1,6 +1,6 @@
 # QA-008 — Which agent work needs engineer approval?
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-02
 - **Related decisions:** ADR-014
 

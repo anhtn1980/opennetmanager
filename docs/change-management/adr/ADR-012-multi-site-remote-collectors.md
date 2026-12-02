@@ -1,6 +1,6 @@
 # ADR-012: Multi-site through remote collectors
 
-- **Status:** Proposed (implementation in M5; contract shape to be confirmed at gate G1)
+- **Status:** Accepted (owner approved 2026-12-02)
 - **Date:** 2026-12-02
 - **Decision owner:** Project owner
 

@@ -12,12 +12,12 @@
 | D-008 | Job queue on PostgreSQL | Accepted | [ADR-004](adr/ADR-004-job-queue-on-postgres.md) |
 | D-009 | Out-of-process plugins over gRPC, Go/Python SDKs | Accepted | [ADR-005](adr/ADR-005-plugin-out-of-process-grpc.md) |
 | D-010 | UI: React + TypeScript + Vite | Accepted | [ADR-006](adr/ADR-006-ui-react-typescript.md) |
-| D-011 | Contract-first OpenAPI 3.1, REST + SSE | Proposed | [ADR-007](adr/ADR-007-api-contract-first.md) |
+| D-011 | Contract-first OpenAPI 3.1, REST + SSE | Accepted | [ADR-007](adr/ADR-007-api-contract-first.md) |
 | D-012 | Local auth + RBAC + encrypted credential vault; OIDC optional | Accepted | [ADR-008](adr/ADR-008-auth-rbac.md) |
 | D-013 | Deployment: Docker Compose, single site | Accepted | [ADR-009](adr/ADR-009-deployment-docker-compose.md) |
 | D-014 | Read-only config backup in scope (M4) (owner delegated) | Accepted | [ADR-011](adr/ADR-011-config-backup-read-only.md) |
-| D-015 | Multi-site through outbound remote collectors | Proposed | [ADR-012](adr/ADR-012-multi-site-remote-collectors.md) |
-| D-016 | Device identity reconciliation approach | Proposed | [ADR-013](adr/ADR-013-device-identity-reconciliation.md) |
-| D-017 | Agent delivery workflow and approval gates | Proposed | [ADR-014](adr/ADR-014-agent-delivery-workflow.md) |
+| D-015 | Multi-site through outbound remote collectors | Accepted | [ADR-012](adr/ADR-012-multi-site-remote-collectors.md) |
+| D-016 | Device identity reconciliation approach | Accepted | [ADR-013](adr/ADR-013-device-identity-reconciliation.md) |
+| D-017 | Agent delivery workflow and approval gates | Accepted | [ADR-014](adr/ADR-014-agent-delivery-workflow.md) |
 
 Material decisions require an ADR in `adr/` documenting context, options, decision, consequences and status.

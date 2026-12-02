@@ -10,14 +10,14 @@ Charter, principles, initial architecture, agent conventions.
 | ID | Deliverable | Gate |
 |---|---|---|
 | M0.5-01 | Design review, PRD, ADR-001…014 | G1 ✅ (scope/stack accepted 2026-12-02) |
-| M0.5-02 | Owner confirms Proposed ADRs 007, 012, 013, 014 (gate matrix) | G1 |
+| M0.5-02 | Owner confirms ADRs 007, 012, 013, 014 (gate matrix) | G1 ✅ (2026-12-02) |
 | M0.5-03 | Data model v2 spec (entities, keys, indexes, partitioning, retention) | G1 |
 | M0.5-04 | Identity reconciliation spec + golden fixtures list | G1 |
 | M0.5-05 | Plugin protocol v0 (`onm.plugin.v1` proto, manifest JSON schema, SDK outline) | G1 |
 | M0.5-06 | Threat model + security requirements checklist | G1 |
 | M0.5-07 | OpenAPI v0 for M1/M2 resources | G1 |
 | M0.5-08 | M1 task cards created as GitHub issues | G0 |
-| M0.5-09 | Add Apache-2.0 `LICENSE` + `NOTICE` | G2 |
+| M0.5-09 | Add Apache-2.0 `LICENSE` + `NOTICE` | G2 ✅ (2026-12-02) |
 
 **Exit:** all G1 items are approved and the M1 cards are ready.
 

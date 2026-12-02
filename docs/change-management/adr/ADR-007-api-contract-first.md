@@ -1,6 +1,6 @@
 # ADR-007: API — contract-first OpenAPI 3.1, REST plus SSE
 
-- **Status:** Proposed (requires owner approval at gate G1)
+- **Status:** Accepted (owner approved 2026-12-02)
 - **Date:** 2026-12-02
 - **Decision owner:** Project owner
 

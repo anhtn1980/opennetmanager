@@ -11,16 +11,16 @@ M0 complete; **M0.5 Design hardening** in progress. Documentation only, no code 
 - ADR-001…014 → `docs/change-management/adr/`.
 - Agent workflow + templates → `docs/development/AGENT_WORKFLOW.md`, `SPEC_TEMPLATE.md`, `TASK_CARD_TEMPLATE.md`, `REPORT_TEMPLATE.md`.
 - Roadmap v2, Backlog, Decision Log, Current Status and Next Actions rewritten.
+- Owner accepted all 14 ADRs; Apache-2.0 `LICENSE` (official text, SHA-256 cfc7749b…) and `NOTICE` added.
 
 ## In progress
 None. The session ended on clean document state.
 
 ## Next
-See `docs/project-management/NEXT_ACTIONS.md`: owner confirms ADR-007/012/013/014, then the SPEC-001…005 spec PRs.
+See `docs/project-management/NEXT_ACTIONS.md`: write the SPEC-001…005 spec PRs (SPEC-001, 002, 003 and 004 in parallel; SPEC-005 after SPEC-003).
 
 ## Awaiting owner decision
-- ADR-007, ADR-012, ADR-013 and ADR-014 (status Proposed).
-- Adding the official Apache-2.0 `LICENSE` file (G2).
+- None. ADR-007/012/013/014 were accepted and `LICENSE`/`NOTICE` added on 2026-12-02.
 
 ## Notes and traps
 - No device-write code until M6 (G2). Plugins with `*.write` capabilities must be rejected.

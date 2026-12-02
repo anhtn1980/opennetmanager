@@ -1,6 +1,6 @@
 # ADR-014: Agent-driven delivery workflow with approval gates
 
-- **Status:** Proposed (owner to confirm the gate matrix)
+- **Status:** Accepted (owner approved 2026-12-02)
 - **Date:** 2026-12-02
 - **Decision owner:** Project owner
 

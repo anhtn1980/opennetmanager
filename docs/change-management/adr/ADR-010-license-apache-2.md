@@ -22,4 +22,4 @@ Apache-2.0 for the whole repository (core, SDKs and official plugins). Contribut
 Before the repository is made public or external contributions are accepted: add the official `LICENSE` text and a `NOTICE` file, and check dependency licenses in CI (allow-list of permissive licenses; GPL dependencies only after review).
 
 ## Follow-up actions
-Add the `LICENSE` file using the official text from apache.org (NEXT_ACTIONS). Add a license-check job to CI (M1).
+`LICENSE` (official text) and `NOTICE` added 2026-12-02. Add a license-check job to CI (M1).

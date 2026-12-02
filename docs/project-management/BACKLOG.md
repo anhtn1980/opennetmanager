@@ -12,13 +12,13 @@ Detailed scope per milestone is in [ROADMAP.md](ROADMAP.md). Items become task c
 - [x] Design review, PRD and ADR-001…014 (DESIGN_REVIEW_2026-12).
 - [x] License selected: Apache-2.0 (ADR-010).
 - [x] Runtime, database, queue, UI, auth and deployment ADRs accepted.
-- [ ] Owner confirms ADR-007, ADR-012, ADR-013 and ADR-014.
+- [x] Owner confirmed ADR-007, ADR-012, ADR-013 and ADR-014 (2026-12-02).
 - [ ] Data model v2 spec.
 - [ ] Identity reconciliation spec + golden fixtures list.
 - [ ] Plugin protocol v0 (proto + manifest schema).
 - [ ] Threat model.
 - [ ] OpenAPI v0.
-- [ ] Add `LICENSE` and `NOTICE` files.
+- [x] Add `LICENSE` and `NOTICE` files.
 - [ ] Create M1 task cards.
 
 ## M1 — Walking skeleton

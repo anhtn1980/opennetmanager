@@ -1,6 +1,6 @@
 # ADR-013: Device identity reconciliation
 
-- **Status:** Proposed (the detailed algorithm spec is M0.5-04)
+- **Status:** Accepted (owner approved 2026-12-02)
 - **Date:** 2026-12-02
 - **Decision owner:** Project owner
 

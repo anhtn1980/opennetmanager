@@ -1,6 +1,6 @@
 # Agent Delivery Workflow
 
-- **Status:** Proposed (ADR-014). The owner confirms the gate matrix in section 3.
+- **Status:** Accepted (ADR-014, owner approved 2026-12-02).
 - **Applies to:** every change in this repository made by an agent or a human.
 
 The goal is to turn work into a pipeline: **an agent proposes a detailed design → the engineer approves when the gate requires it → several agents implement in parallel → agents report back to the engineer**.
