@@ -1,30 +1,36 @@
 # Backlog
 
+Detailed scope per milestone is in [ROADMAP.md](ROADMAP.md). Items become task cards (GitHub issues) only after the milestone's specs pass their gate.
+
 ## M0 — Foundation
-- [x] Establish project charter and architecture documentation.
-- [x] Define logical data model and API draft.
-- [x] Define plugin-first integration principles.
-- [x] Define agent onboarding and handover rules.
-- [ ] Select license.
-- [ ] Create ADRs for runtime, database and plugin isolation.
+- [x] Project charter and architecture principles.
+- [x] Logical data model and API draft.
+- [x] Plugin-first integration principles.
+- [x] Agent onboarding and handover rules.
 
-## M1 — Engineering foundation
-- [ ] Choose runtime/framework and document rationale.
-- [ ] Choose database and migration strategy.
-- [ ] Create application monorepo structure.
-- [ ] Add CI, linting, formatting and automated tests.
-- [ ] Implement health endpoint and configuration loading.
-- [ ] Define authentication and RBAC implementation.
+## M0.5 — Design hardening
+- [x] Design review, PRD and ADR-001…014 (DESIGN_REVIEW_2026-12).
+- [x] License selected: Apache-2.0 (ADR-010).
+- [x] Runtime, database, queue, UI, auth and deployment ADRs accepted.
+- [ ] Owner confirms ADR-007, ADR-012, ADR-013 and ADR-014.
+- [ ] Data model v2 spec.
+- [ ] Identity reconciliation spec + golden fixtures list.
+- [ ] Plugin protocol v0 (proto + manifest schema).
+- [ ] Threat model.
+- [ ] OpenAPI v0.
+- [ ] Add `LICENSE` and `NOTICE` files.
+- [ ] Create M1 task cards.
 
-## M2 — Read-only network operations
-- [ ] Implement discovery scope and scheduler.
-- [ ] Implement Device/Interface/IPAddress persistence.
-- [ ] Implement generic SNMP read-only adapter.
-- [ ] Implement monitoring jobs and event model.
-- [ ] Implement topology with evidence/confidence.
+## M1 — Walking skeleton
+- [ ] Monorepo layout and module-boundary lint.
+- [ ] CI: lint, tests, license scan, multi-arch image.
+- [ ] Config, logging, `/health`, `/metrics`.
+- [ ] PostgreSQL migrations framework.
+- [ ] Auth, RBAC, audit, credential vault.
+- [ ] OpenAPI server stubs + generated TS client.
+- [ ] UI shell (login, i18n EN/VI).
+- [ ] Docker Compose + install guide.
+- [ ] SNMP simulator fixtures (tier S) in CI.
 
-## M3 — Extensibility
-- [ ] Implement plugin registry and lifecycle.
-- [ ] Add first validated vendor-specific adapters.
-- [ ] Add optional hybrid/cloud capabilities.
-- [ ] Add backup/restore, upgrade and release automation.
+## M2 – M6
+See ROADMAP.md; break into cards when M1 is near completion.

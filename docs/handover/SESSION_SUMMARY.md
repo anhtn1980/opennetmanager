@@ -1,3 +1,3 @@
-# Session Summary
+# Session Summary (deprecated)
 
-Use this file for a concise current-session summary when handing work between agents. Include objective, decisions, files changed, test evidence, blockers and next action. Replace stale session content rather than accumulating unrelated history.
+Superseded by [HANDOVER.md](HANDOVER.md) on 2026-12-02, which is now the single handover record (see `docs/development/AGENT_WORKFLOW.md` §7).

@@ -1,52 +1,32 @@
 # Project Handover
 
-## Handover status
-**Paused for owner research.** Resume in a future session with a review before implementation. Do not start M1 coding until the owner has reviewed and confirmed the direction.
+**Updated:** 2026-12-02 — design review session (branch `claude/opennetmanager-design-review-a7f262`)
 
-## Current phase
-M0 — Foundation documentation completed; M1 not started.
+## Status
+M0 complete; **M0.5 Design hardening** in progress. Documentation only, no code yet. The owner accepted scope and stack on 2026-12-02 and delegated the license and config-backup decisions to the agent.
 
-## Repository
-- Repository: `anhtn1980/opennetmanager`
-- Default branch: `main`
-- Visibility: private
-- M0 documentation: 39 files committed and spot-checked through GitHub.
+## Done this session
+- Deep design review → `docs/architecture/DESIGN_REVIEW_2026-12.md` (14 findings).
+- PRD v0.1 → `docs/product/PRODUCT_REQUIREMENTS.md` (personas, scale tiers, NFRs).
+- ADR-001…014 → `docs/change-management/adr/`.
+- Agent workflow + templates → `docs/development/AGENT_WORKFLOW.md`, `SPEC_TEMPLATE.md`, `TASK_CARD_TEMPLATE.md`, `REPORT_TEMPLATE.md`.
+- Roadmap v2, Backlog, Decision Log, Current Status and Next Actions rewritten.
 
-## Work completed
-- Added project README and agent operating guide.
-- Documented project charter, architecture, system design, logical database schema, API draft, plugin architecture, hybrid deployment and security architecture.
-- Added roadmap, backlog, current status and next actions.
-- Added changelog, decision log, ADR template, coding standards, test strategy and Definition of Done.
-- Added knowledge base with QA index and seven foundational Q&A entries.
-- Added agent/session/task handover templates.
+## In progress
+None. The session ended on clean document state.
 
-## Important boundaries
-- The repository currently contains documentation only.
-- No application runtime, UI, database migrations, CI pipeline, automated test suite, discovery engine or vendor adapter has been implemented.
-- M0 is read-only. Device configuration writes are out of scope.
-- License, runtime/framework, database, queue/scheduler and plugin isolation remain undecided.
+## Next
+See `docs/project-management/NEXT_ACTIONS.md`: owner confirms ADR-007/012/013/014, then the SPEC-001…005 spec PRs.
 
-## Read first when resuming
-1. `README.md`
-2. `AGENTS.md`
-3. `docs/project-management/PROJECT_CHARTER.md`
-4. `docs/architecture/ARCHITECTURE.md`
-5. `docs/architecture/SYSTEM_DESIGN.md`
-6. `docs/architecture/PLUGIN_ARCHITECTURE.md`
-7. `docs/architecture/DATABASE_SCHEMA.md`
-8. `docs/architecture/API_SPECIFICATION.md`
-9. `docs/change-management/DECISION_LOG.md`
-10. `docs/project-management/CURRENT_STATUS.md` and `NEXT_ACTIONS.md`
+## Awaiting owner decision
+- ADR-007, ADR-012, ADR-013 and ADR-014 (status Proposed).
+- Adding the official Apache-2.0 `LICENSE` file (G2).
 
-## Next-session agenda — review before implementation
-- Reconfirm product scope and M0/M1 boundaries.
-- Review the architecture and identify missing or over-engineered parts.
-- Compare runtime/framework options and database choices; record pros, cons and operational implications.
-- Review the plugin contract, security model and local-first/hybrid deployment assumptions.
-- Confirm license and contribution model.
-- Prioritize M1 acceptance criteria and create GitHub issues only after agreement.
-- Record accepted/rejected decisions as ADRs.
-- Start implementation only after the owner explicitly confirms the reviewed plan.
+## Notes and traps
+- No device-write code until M6 (G2). Plugins with `*.write` capabilities must be rejected.
+- Do not start M1 coding before the M0.5 specs pass G1.
+- `SESSION_SUMMARY.md` is deprecated; this file is the single handover.
+- Repository docs are in English; owner communication is in Vietnamese.
 
-## Resume instruction for agents
-Treat this handover as the current checkpoint. Begin with a review and discussion, not code generation. Preserve all existing decisions until the owner changes them. At the end of the next session, update this file, CURRENT_STATUS.md, NEXT_ACTIONS.md, DECISION_LOG.md and CHANGELOG.md as appropriate.
+## Read first
+`AGENTS.md` → `docs/development/AGENT_WORKFLOW.md` → `docs/architecture/DESIGN_REVIEW_2026-12.md` → `docs/product/PRODUCT_REQUIREMENTS.md` → `docs/change-management/DECISION_LOG.md` → `docs/project-management/ROADMAP.md`.

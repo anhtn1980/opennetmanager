@@ -19,4 +19,4 @@ Plugins declare identity, version, supported capabilities, supported device fami
 Discovery is restricted to operator-authorized scopes. Credentials are handled by a dedicated secret facility and never stored in plaintext configuration or logs.
 
 ## Open design decisions
-Runtime language/framework, database, queue, plugin packaging/isolation and authentication provider remain to be selected through ADRs before implementation.
+Resolved in ADR-002…ADR-009 (2026-12-02); see `DESIGN_REVIEW_2026-12.md` for the post-review architecture.

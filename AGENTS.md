@@ -11,7 +11,11 @@ Before work:
 5. Read `docs/project-management/CURRENT_STATUS.md` and `NEXT_ACTIONS.md`.
 6. Read relevant backlog items and existing handovers.
 
+7. Read `docs/development/AGENT_WORKFLOW.md` — pipeline, roles, approval gates (G0/G1/G2), task cards and file ownership.
+
 ## Working rules
+- Follow the approval gates in `AGENT_WORKFLOW.md`; when unsure, use the higher gate.
+- Device writes stay disabled until M6 (G2 owner decision); the M0 rule below extends through M5.
 - One clearly identified owner per task; use a dedicated branch for non-trivial changes.
 - Keep the core vendor-neutral. Put vendor-specific behavior in adapters/plugins.
 - M0 is read-only. Do not implement device configuration writes in M0.
@@ -27,6 +31,6 @@ Update, as applicable:
 - `docs/change-management/CHANGELOG.md`
 - `docs/change-management/DECISION_LOG.md` and an ADR for material decisions
 - `docs/knowledge/QA_INDEX.md` and a QA entry for durable answers
-- `docs/handover/HANDOVER.md`
+- `docs/handover/HANDOVER.md` (single handover record; SESSION_SUMMARY.md is deprecated)
 
 Include changed files, commands run, test results, known limitations, and the exact next action. Never report tests as passing if they were not run.

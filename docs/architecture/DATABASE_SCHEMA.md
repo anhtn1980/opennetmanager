@@ -1,6 +1,6 @@
 # Database Schema (Logical)
 
-This is a logical model; physical database technology and migrations are not yet selected.
+This is the M0 logical model. PostgreSQL was selected in ADR-003; missing entities are listed in Design Review finding F4 and will be specified in SPEC-001 (data model v2).
 
 ## Entities
 - **Device:** stable identity, display name, vendor/model hints, serial/fingerprint where available, lifecycle state, site/location and timestamps.

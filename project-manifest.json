@@ -1,10 +1,13 @@
 {
   "name": "OpenNetManager",
   "repository": "anhtn1980/opennetmanager",
-  "phase": "M0",
-  "documentation_version": "0.1.0",
-  "architecture": "local-first hybrid, plugin-first, vendor-neutral core",
-  "m0_mode": "read-only",
-  "implementation_status": "documentation foundation only",
-  "pending_decisions": ["license", "runtime/framework", "database", "job queue", "plugin isolation"]
+  "phase": "M0.5",
+  "documentation_version": "0.2.0",
+  "architecture": "local-first, plugin-first (out-of-process gRPC), vendor-neutral Go modular monolith",
+  "target": "SMB/office, system integrators, distributors; single site first (tier S <= 300 devices)",
+  "stack": {"core": "Go", "database": "PostgreSQL", "queue": "PostgreSQL", "ui": "React + TypeScript + Vite", "deploy": "Docker Compose"},
+  "license": "Apache-2.0 (LICENSE file pending)",
+  "device_writes": "disabled until M6",
+  "implementation_status": "documentation and design only",
+  "pending_decisions": ["ADR-007 API contract-first", "ADR-012 remote collectors", "ADR-013 identity reconciliation", "ADR-014 agent gates"]
 }
