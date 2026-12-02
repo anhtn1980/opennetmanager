@@ -78,8 +78,8 @@ flowchart LR
       VLT["Vault service<br/>envelope crypto"]
       PH["Plugin host"]
     end
-    subgraph TZ2b["TZ2b · Plugin processes (semi-trusted)"]
-      PL["Vendor plugins<br/>Go / Python"]
+    subgraph TZ2b["TZ2b · onm-plugins container (semi-trusted, M4)<br/>own non-root UID · no caps · no route to postgres"]
+      PL["Vendor / controller plugins<br/>Go / Python"]
     end
     subgraph TZ2c["TZ2c · Data at rest"]
       PG[("PostgreSQL<br/>inventory · vault ciphertext<br/>snapshots · audit")]
@@ -106,8 +106,8 @@ flowchart LR
   COLL -->|"DF-06 ICMP · ARP"| EP
   DEV -->|"DF-07 syslog · traps (UDP, unauthenticated)"| LIS
   EP -.->|"DF-07 spoofed packets"| LIS
-  PH -->|"DF-08 gRPC local socket<br/>per-call credentials"| PL
-  PL -->|"DF-09 SSH · vendor API"| DEV
+  PH -->|"DF-08 gRPC Unix socket on shared volume<br/>peer-UID check · session token<br/>per-call credentials"| PL
+  PL -->|"DF-09 SSH · vendor / controller API<br/>(config.read · clients.read)"| DEV
   RC -->|"DF-10 outbound gRPC · mTLS"| CORE
   RC -->|"DF-06r polling"| RDEV
   CORE -->|"DF-11 SMTP · HTTPS egress"| NOTIF
@@ -122,7 +122,7 @@ flowchart LR
 | Boundary | Crossed by | What crosses it |
 |---|---|---|
 | B1 TZ1 → TZ2a | DF-01, DF-02 | User identity, commands, credentials being entered |
-| B2 TZ2a ↔ TZ2b | DF-08 | Device credentials (out), untrusted plugin output (in) |
+| B2 TZ2a ↔ TZ2b (container boundary `onm-server` ↔ `onm-plugins`, M4) | DF-08 | Device credentials (out); untrusted plugin output incl. controller client sightings (in). Only crossing point is the gRPC Unix socket on a shared volume (dir 0700, socket 0600); the core checks the peer UID and a per-start session token on every RPC. SNMP stays built-in (TZ2a) in M2. |
 | B3 TZ2a ↔ TZ2c | DF-04, DF-05 | All persisted data; the master key |
 | B4 TZ2 ↔ TZ3 | DF-06, DF-07, DF-09 | Credentials on the wire (out); attacker-controllable device data, syslog and traps (in) |
 | B5 TZ4 → TZ2a | DF-10 | Observations from another site; jobs and credentials to that site |
@@ -146,6 +146,7 @@ flowchart LR
 | AS-10 | Plugin binaries and manifests | Host filesystem, PostgreSQL | I: critical | Code that receives credentials. |
 | AS-11 | Remote-collector identities (mTLS keys, enrollment tokens) | Collector host, server CA | C: high, I: high | Impersonating a site; receiving its jobs and credentials. |
 | AS-12 | Backups (DB dump, key backup) | Off-host media | C: critical | Sum of AS-01…AS-09 if the key travels with the dump. |
+| AS-14 | **Client sightings** from controller plugins (`clients.read`, M4: client MAC, IP, hostname, AP/SSID/switch port, `subject` + `party` first/delegated/third) | PostgreSQL, UI, exports | **C: high (personal data)**, I: medium | Hostnames often contain people's names; MAC + AP + time is a location trail of individuals. |
 | AS-13 | Release artifacts and signing identities | GitHub, registry | I: critical | Every installation trusts them. |
 
 ### 3.4 Threat actors
@@ -203,7 +204,10 @@ S = Spoofing, T = Tampering, R = Repudiation, I = Information disclosure, D = De
 | ID | STRIDE | Threat | L | I | Risk | Mitigations |
 |---|---|---|---|---|---|---|
 | T-23 | I | Malicious plugin exfiltrates credentials it receives (AC-02) | 2 | 3 | **6** | SEC-045, SEC-047, SEC-049; residual RR-04 |
-| T-24 | E | Plugin escapes to core: reads master key, DB password, other processes, or connects to PostgreSQL | 2 | 3 | **6** | SEC-045, SEC-046 |
+| T-24 | E | Plugin escapes to core: reads master key, DB password, other processes, or connects to PostgreSQL | 2 | 3 | **6** | SEC-045, SEC-046 (separate `onm-plugins` container, no route to postgres) |
+| T-53 | S/E | Another process (or a second plugin) connects to the shared plugin socket and impersonates the host or a plugin; socket files on the shared volume are swapped | 1 | 3 | 3 | SEC-046 (0700/0600 perms, peer-UID check, per-start session token) |
+| T-54 | I | Controller plugin (`clients.read`) collects more personal data than needed; client lists exported or kept forever; randomised MACs correlated into person tracking | 2 | 2 | 4 | SEC-051, SEC-062, SEC-063 |
+| T-55 | T | Controller plugin reports `party=third` devices as managed, or forges sightings to hijack "where is it plugged in" | 2 | 2 | 4 | SEC-048, SEC-039 |
 | T-25 | T | Plugin returns forged or oversized observations (fake devices, giant payloads, XSS strings) | 2 | 2 | 4 | SEC-048, SEC-020 |
 | T-26 | S | Tampered or impersonated plugin binary (replaced on disk, typo-squatted package) | 2 | 3 | **6** | SEC-049, SEC-081 |
 | T-27 | E | Plugin declares or invokes `*.write` before M6 | 1 | 3 | 3 | SEC-047, SEC-072 |
@@ -270,9 +274,9 @@ Each abuse case names the actor, the path through §3.2, the impact and the cont
 
 #### AC-02 — Malicious or compromised plugin
 - **Actor:** TA-4 (author), TA-5 (upstream of the plugin), TA-3 installing it.
-- **Path:** a "MikroTik backup" plugin from a forum is installed. On each `config.read` call it receives the device's SSH password (ADR-005: per call), forwards it to an attacker server, and also tries `psql` against the compose network and reads `/proc/1/environ`.
+- **Path:** a "MikroTik backup" plugin from a forum is installed. On each `config.read` call it receives the device's SSH password (ADR-005: per call), forwards it to an attacker server, and also tries `psql` against the compose network, reads `/proc/1/environ`, and connects to the plugin socket pretending to be another plugin.
 - **Impact:** credential theft for every device the plugin is bound to; possible core compromise.
-- **Prevent:** separate UID, no capabilities, scrubbed env, resource limits, no route to PostgreSQL (SEC-045, SEC-046); credentials only for devices bound to that plugin, one target per call (SEC-047); manifest permissions shown at install, admin + step-up, checksum and (M5) signature (SEC-049); output schema validation (SEC-048).
+- **Prevent:** plugins run in the separate `onm-plugins` container (M4) with their own non-root UID, no capabilities, a scrubbed env and resource limits, on a network with no route to PostgreSQL, and `/proc` of the core is not visible (SEC-045); the only channel is the shared-volume socket, protected by peer-UID check and a per-start session token (SEC-046); credentials only for devices bound to that plugin, one target per call (SEC-047); manifest permissions shown at install, admin + step-up, checksum and (M5) signature (SEC-049); output schema validation (SEC-048).
 - **Detect:** per-call credential-use audit (SEC-047); plugin egress declared in manifest and logged (SEC-047).
 - **Residual:** a plugin legitimately bound to a device can always misuse that device's credential (RR-04).
 
@@ -354,7 +358,7 @@ This spec defines no new files. It sets requirements on contracts owned by sibli
 | Contract | Owner | Requirement from this spec |
 |---|---|---|
 | `api/openapi.yaml` (SPEC for M0.5-07) | Architect | Every operation carries `security` and a required-permission extension (proposed `x-onm-permission`); operations needing step-up are marked (proposed `x-onm-step-up: true`); no schema contains a readable secret field (write-only `writeOnly: true` only). SEC-001, SEC-010, SEC-011, SEC-023 |
-| `proto/onm/plugin/v1` (SPEC-003) | Architect | Credentials travel only inside the request for one target; manifest lists capabilities, required permissions, network egress needs and a SHA-256; responses have size limits; no RPC lets a plugin request credentials by ID. SEC-045…SEC-049 |
+| `proto/onm/plugin/v1` (SPEC-003) | Architect | Credentials travel only inside the request for one target; manifest lists capabilities, required permissions (incl. `permissions.ssh_command_allowlist`), network egress needs and a SHA-256; max message size 4 MiB with streaming batches; every RPC carries the per-start session token; no RPC lets a plugin request credentials by ID; `clients.read` sightings carry `subject` + `party`. SEC-045…SEC-049, SEC-051, SEC-071 |
 | Data model (SPEC-001) | Architect | `audit_record` append-only with `prev_hash`/`hash`; vault rows store `key_id`, nonce, ciphertext and AAD context; credential profiles bind to scopes; job payloads reference credential IDs, never secrets; separate DB roles for migration and runtime. SEC-012, SEC-024, SEC-026, SEC-041, SEC-075 |
 | Audit event catalogue | This spec, §5.5 | Minimum event list in SEC-040. |
 
@@ -378,14 +382,14 @@ Each item is **testable** and tagged with the milestone by which it must be sati
 ### 5.2 Authorization
 | ID | Requirement | M | Verify |
 |---|---|---|---|
-| SEC-010 | RBAC enforced in the application layer for every operation using the permission declared in OpenAPI; CI fails if an operation lacks a declared permission; a role-matrix test (viewer/operator/admin × every operation) runs in CI. | M1 | T |
+| SEC-010 | RBAC enforced in the application layer for every operation using the permission declared in OpenAPI; CI fails if an operation lacks a declared permission; a role-matrix test (viewer/operator/admin × every operation) runs in CI. Identity reconciliation (SPEC-002): operator and admin may accept/reject merge candidates; split, undo, pin and ambiguity-setting changes are admin-only (proposed default, owner to confirm at G1). | M1 (identity rules M2) | T |
 | SEC-011 | Step-up re-authentication (password, or MFA when enrolled) within the last 5 min for: credential create/update/delete/test, scope create/expand, plugin install/enable, user and role changes, API token creation, notification channel changes, unredacted config view/export, backup export, master-key operations. | M1 (MFA step-up M3) | T |
 
 ### 5.3 Credential vault and cryptography
 | ID | Requirement | M | Verify |
 |---|---|---|---|
 | SEC-012 | Envelope encryption: 256-bit master key → KEK via HKDF-SHA-256; one random DEK per secret; AEAD (AES-256-GCM or XChaCha20-Poly1305) with AAD = record ID + purpose; ciphertext records `key_id` for rotation. Only Go standard library or `golang.org/x/crypto` primitives; no custom crypto. | M1 | T, R |
-| SEC-013 | Master key loaded from a file (Docker secret, mode 0400, owned by the service user); server refuses to start if the file is missing, empty or group/world-readable. Never stored in DB, image, logs, crash output or support bundles. Env-var loading only if Q1 keeps it, with a startup warning. | M1 | T, R |
+| SEC-013 | Master key loaded from a file (Docker secret, mode 0400, owned by the service user); server refuses to start if the file is missing, empty or group/world-readable. Never stored in DB, image, logs, crash output or support bundles. **File/Docker secret only** in every supported deployment; an env-var source exists only in dev mode and logs a loud warning at every start (proposed default, owner to confirm at G1 — Q1). | M1 | T, R |
 | SEC-014 | Master-key rotation re-wraps all DEKs without downtime; runbook covers loss (credentials must be re-entered) and rotation. | M1 design (`key_id`), M5 tooling | T, D |
 | SEC-015 | Secrets are decrypted only just-in-time in the process that uses them, held for the duration of one call, never cached across jobs, and zeroed best-effort after use. | M2 | R |
 
@@ -411,17 +415,17 @@ Each item is **testable** and tagged with the milestone by which it must be sati
 | SEC-028 | SSH host keys are pinned on first approved contact (operator sees the fingerprint); a changed key fails the job closed and raises an event; key-based authentication is supported and recommended over passwords. | M4 | T |
 | SEC-029 | TLS certificate verification is on for vendor HTTPS APIs; self-signed devices use per-device certificate pinning; "skip verify" is a per-device admin opt-in, audited and shown as a warning. | M4 | T |
 | SEC-030 | Targets come only from enabled discovery scopes (CIDR allow-list minus exclusions). The check is enforced at the collector dispatch layer for **every** probe path — scheduled jobs, on-demand probes, "test credential", topology follow-up — not only in the UI or API. Neighbours learned via LLDP/CDP/ARP outside scopes are recorded but never probed. The default scope list is empty. | M2 | T |
-| SEC-031 | Scope limits: default max /20 IPv4 per scope and 65,536 addresses per site (raising them needs admin + step-up); IPv6 sweeps are not allowed (explicit addresses or neighbour-learned only); a built-in deny-list (loopback, multicast, broadcast, `0.0.0.0/8`, link-local); non-RFC1918/non-ULA (public) ranges require an extra explicit acknowledgement. | M2 | T |
-| SEC-032 | Rate limits with compiled-in hard ceilings: global probes/s (default 200 pps ICMP, 50 SNMP requests/s), per-target concurrency 1 (configurable to 4), per-scope schedules. Operators can lower limits; only admins can raise them, never above the ceilings. | M2 | T |
+| SEC-031 | Scope limits: the application enforces max /20 IPv4 per scope and 65,536 addresses per site (raising them needs admin + step-up); the database enforces a hard floor with a CHECK constraint (no scope larger than /16) and `max_rate_pps` ≤ 200 (SPEC-001), so a bypass of the application layer cannot exceed it; IPv6 sweeps are not allowed (explicit addresses or neighbour-learned only); a built-in deny-list (loopback, multicast, broadcast, `0.0.0.0/8`, link-local); non-RFC1918/non-ULA (public) ranges require an extra explicit acknowledgement. | M2 | T |
+| SEC-032 | Rate limits with compiled-in hard ceilings of 200 pps ICMP and 50 SNMP requests/s (defaults equal or lower; matches the DB `max_rate_pps` ≤ 200 check), per-target concurrency 1 (configurable to 4), per-scope schedules. Operators can lower limits; only admins can raise them, never above the ceilings. | M2 | T |
 | SEC-033 | Every job has a maximum target count and runtime; jobs can be cancelled; cancellation stops traffic within 5 s. | M2 | T |
 | SEC-034 | Scope create/change/delete and every discovery job start are audited with initiator, scope, address count, credential profile IDs and rate settings. Scope creation records an attestation ("I am authorized to scan these ranges") with the user's name. | M2 | T |
-| SEC-035 | Discovery scopes, credential profiles and plugins can be managed only by admin; operators can run discovery on existing scopes only. | M2 | T |
+| SEC-035 | Discovery scopes, credential profiles and plugins can be managed only by admin; operators can run discovery on existing scopes only. Identity merge candidates: operator and admin accept/reject; split, undo, pin and ambiguity changes are admin-only; every such action is audited (SEC-040). | M2 | T |
 | SEC-036 | Remote collectors re-validate every job's targets against the scope set for their site, signed by the server, and refuse others. | M5 | T |
 | SEC-037 | Protocol parsers (SNMP/BER, LLDP, syslog, trap) have fuzz tests in CI (Go native fuzzing) and must not panic the process; per-request panics are recovered and recorded. | M2 (syslog/trap M3) | T |
 | SEC-038 | Bounded collection: per-device limits on walked rows per table (e.g. FDB/ARP 100k), on response size, and on total walk time; exceeding them truncates with an event instead of growing memory. | M2 | T |
-| SEC-039 | Device-sourced identifiers never cause a silent merge: conflicts go to the merge-candidate review (ADR-013); a device that answers with a different strong identity than the one pinned to its IP raises a security-relevant event. | M2 | T |
+| SEC-039 | Device-sourced identifiers never cause a silent merge: conflicts go to the merge-candidate review (ADR-013); a device that answers with a different strong identity than the one pinned to its IP raises the security event `identity.strong_id_changed` (SPEC-002), which feeds SEC-043. | M2 | T |
 | SEC-070 | Read-only guarantee (core): the SNMP wrapper exposes only Get/GetNext/GetBulk/Walk; a CI check fails on any use of SET PDUs or SNMP library write methods outside a deny-listed test. | M2 | T |
-| SEC-071 | Read-only guarantee (plugins): SDKs expose no write helpers before M6; plugin SSH sessions used for `config.read` accept only command allow-lists declared in the manifest (e.g. `show running-config`, `/export`); configuration-mode commands are rejected by the host-side SDK layer. | M4 | T |
+| SEC-071 | Read-only guarantee (plugins): SDKs expose no write helpers before M6; plugin SSH sessions used for `config.read` accept only commands in the manifest field `permissions.ssh_command_allowlist` (e.g. `show running-config`, `/export`), enforced both by the SDK and by the host; configuration-mode commands are rejected by the host-side SDK layer. | M4 | T |
 | SEC-072 | Any manifest declaring a `*.write` capability is rejected at load, and any `*.write` call is rejected at dispatch, until an M6 G2 decision changes this requirement. | M4 | T |
 
 ### 5.6 Audit, logging and security notifications
@@ -429,17 +433,17 @@ Each item is **testable** and tagged with the milestone by which it must be sati
 |---|---|---|---|
 | SEC-040 | `AuditRecord` (actor, actor type user/token/system/plugin, source IP, action, target type and ID, outcome, correlation ID, timestamp, before/after summary without secrets) is written for at least: login success/failure, logout, MFA changes; user, role, session and token changes; credential create/update/delete/test and credential use (aggregated per job and per plugin call); scope changes and discovery job starts; plugin install/enable/disable; notification channel changes; config snapshot unredacted view/export; report and data exports; settings changes; backup/restore; master-key operations; device merge/split. | M1 (events added as features land) | T |
 | SEC-041 | The runtime DB role has only `INSERT`/`SELECT` on the audit table (no `UPDATE`/`DELETE`/`TRUNCATE`); retention purge (≥ 1 year) runs under a separate role and is itself audited. | M1 | T |
-| SEC-042 | Audit records are hash-chained (`hash = H(prev_hash ‖ record)`); a CLI command verifies the chain; audit can be forwarded to an external syslog/SIEM in near-real time. | M1 chain; M5 forwarding | T |
+| SEC-042 | Audit records are hash-chained (`hash = H(prev_hash ‖ record)`) — mandatory from M1; a CLI command verifies the chain. Before a retention job drops an audit partition it writes an **anchor** audit record carrying the last hash of the dropped range, so verification of the remaining chain still succeeds after the purge; audit can be forwarded to an external syslog/SIEM in near-real time. | M1 chain; M5 forwarding | T |
 | SEC-043 | Security notifications to a configured security contact for: new admin user or role elevation, new API token, scope expansion, plugin install, unredacted config access, repeated login failures, host-key change, audit-chain verification failure. | M3 | T |
 | SEC-044 | Structured JSON logs only: untrusted values are encoded as JSON string fields, never concatenated into messages; a redaction layer removes known secret keys (`password`, `community`, `authKey`, `privKey`, `token`, `secret`, `authorization`, `cookie`, private-key PEM blocks); canary-secret tests cover logs, panics and error responses. | M1 | T |
 
 ### 5.7 Plugins
 | ID | Requirement | M | Verify |
 |---|---|---|---|
-| SEC-045 | Plugin processes run with a dedicated non-root UID different from the core, no Linux capabilities, a scrubbed environment (no DB DSN, no master-key path, no core secrets), a private working directory, and resource limits (CPU, memory, open files, process count) plus per-call timeouts; crashes restart with backoff (ADR-005). | M4 | T |
-| SEC-046 | Plugins cannot reach PostgreSQL: the DB credentials are never given to plugins, `pg_hba` allows only the core's role, and the plugin runtime has no network path to the DB (mechanism depends on Q2). | M4 | T |
+| SEC-045 | Plugins run in a separate `onm-plugins` container (not inside `onm-server`), under their own non-root UID different from the core's, with all Linux capabilities dropped, `no-new-privileges`, read-only root FS, a scrubbed environment (no DB DSN, no master-key path, no core secrets), a private working directory, and resource limits (CPU, memory, open files, process count) plus per-call timeouts; crashes restart with backoff (ADR-005). SNMP collection stays built into the core in M2. | M4 | T |
+| SEC-046 | Plugins cannot reach PostgreSQL or the core except through the plugin socket: the `onm-plugins` container is on a network with no route to `postgres` and never receives DB credentials; `pg_hba` allows only the core's role. The gRPC Unix socket is shared through a volume (directory 0700, socket 0600); the core verifies the peer UID on accept (`SO_PEERCRED`) and every RPC carries a per-start session token generated by the core; mismatches are rejected and audited. | M4 | T |
 | SEC-047 | The host sends a plugin only the credential bound to the single target of the current call, for a capability the manifest declares and the admin enabled. No RPC lets a plugin enumerate or request credentials. Each call is audited (plugin ID and version, device, capability, credential profile ID). The manifest declares expected egress (target devices only, or named vendor cloud endpoints), shown at install. | M4 | T |
-| SEC-048 | Plugin output is validated against canonical schemas with size limits (max message 16 MiB, max items per response) and is attributed to the plugin as provenance; invalid output is rejected and counted. | M4 | T |
+| SEC-048 | Plugin output is validated against canonical schemas with size limits (max 4 MiB per message on the plugin socket, larger results as streamed batches; max items per batch) and is attributed to the plugin as provenance; invalid output is rejected and counted. | M4 | T |
 | SEC-049 | Plugin installation is admin-only with step-up, shows the manifest's capabilities, permissions and egress, and verifies a SHA-256 checksum. Signature verification is an available policy in M4 and **mandatory** in M5 (ADR-005); running an unsigned plugin after M5 follows Q3. | M4 checksum; M5 signatures | T |
 
 ### 5.8 Event ingest (syslog, traps)
@@ -462,6 +466,7 @@ Each item is **testable** and tagged with the milestone by which it must be sati
 | ID | Requirement | M | Verify |
 |---|---|---|---|
 | SEC-062 | Inventory/topology/report exports (CSV, PDF, SI hand-over) require the export permission (see Q6), are audited, and carry generation metadata (who, when, instance). | M2 | T |
+| SEC-051 | Client sightings from `clients.read` (controller plugins) are personal-ish data: store only the fields in the canonical ClientSighting (MAC, IP, hostname, AP/SSID/port, time, `subject`, `party`) — no traffic stats beyond that, no user identities from captive portals/802.1X unless a later spec approves it; retention 90 days (PRD §4 sightings); no correlation of randomised (locally administered) MACs across sightings into one identity (SPEC-002); client-list exports need the export permission and are audited (SEC-062); devices reported with `party=third` are never promoted to managed devices or probed without being in a scope (SEC-030). | M4 | T |
 | SEC-063 | Retention jobs enforce PRD §4 retention for events, syslog, sightings and snapshots; deleting a device deletes its credentials bindings and unredacted snapshots. | M3 | T |
 | SEC-064 | No telemetry or phone-home by default; update checks are opt-in. | M1 | R |
 | SEC-066 | Backup tooling produces an encrypted DB archive (key/passphrase distinct from the master key) and a separate master-key export; the runbook says to store them apart and never in the same share; files are created mode 0600. | M1 runbook; M5 tooling | D, T |
@@ -499,7 +504,7 @@ Each item is **testable** and tagged with the milestone by which it must be sati
 | SEC-089 | This threat model is reviewed at the end of each milestone M1–M5 and whenever a new trust boundary or data flow is added. | M1–M5 | D |
 | SEC-090 | Before 1.0: an independent security review/penetration test of the release candidate; GitHub private vulnerability reporting enabled before the repository is made public; SECURITY.md lists supported versions. | M5 | D |
 
-> IDs SEC-051…054 and SEC-065 are reserved for owner-requested additions. IDs are never renumbered or reused.
+> IDs SEC-052…054 and SEC-065 are reserved for owner-requested additions. IDs are never renumbered or reused.
 
 ### 5.14 Requirements by milestone (summary)
 | Milestone | Requirement IDs |
@@ -507,7 +512,7 @@ Each item is **testable** and tagged with the milestone by which it must be sati
 | M1 | 001–007, 010–014 (design), 016–018, 020, 021, 023, 040–042 (chain), 044, 064, 066 (runbook), 073, 075, 080–083, 085, 088, 089 |
 | M2 | 015, 019, 024–027, 030–035, 037–039, 057, 062, 070, 074, 086 |
 | M3 | 008, 011 (MFA step-up), 022, 043, 050, 055, 056, 058–061, 063 |
-| M4 | 009, 028, 029, 045–049 (checksum), 068, 069, 071, 072 |
+| M4 | 009, 028, 029, 045–049 (checksum), 051, 068, 069, 071, 072 |
 | M5 | 014 (tooling), 036, 042 (forwarding), 049 (signatures), 066 (tooling), 067, 076–079, 084, 087, 090 |
 
 ## 6. Non-functional requirements
@@ -564,10 +569,12 @@ Security work is mostly owned by feature cards; these cards hold the cross-cutti
 | RR-10 | Third-party plugin dependencies (e.g. Python packages) are outside ONM's CI and SBOM. | Medium | Signing proves who published, not what they bundled. Conformance kit could add an SBOM requirement later. |
 
 ### 10.2 Open questions for the owner
-| # | Question | Recommendation | ADR affected |
+After the cross-review of SPEC-001…004, every recommendation below is written into the requirements as the **proposed default, owner to confirm at G1**. Q2 is resolved by the cross-spec default (C6).
+
+| # | Question | Recommendation (proposed default) | ADR affected |
 |---|---|---|---|
-| Q1 | ADR-008 allows the master key as "a file or environment variable". Env vars leak through `docker inspect` and `/proc`. Drop the env-var option? | File/Docker secret only; env var accepted only for dev with a loud warning. | ADR-008 amendment |
-| Q2 | How are plugins isolated from PostgreSQL inside Compose? (a) separate UID inside the `onm-server` container via a small launcher, or (b) a separate `onm-plugins` container on a network with no route to `postgres`. | (b) for M4: real network separation, simpler to verify. | ADR-005 / ADR-009 amendment |
+| Q1 | ADR-008 allows the master key as "a file or environment variable". Env vars leak through `docker inspect` and `/proc`. Drop the env-var option? | File/Docker secret only; env var dev-only with a loud warning (applied in SEC-013). | ADR-008 amendment |
+| Q2 | **Resolved by default (cross-spec C6):** plugins run in a separate `onm-plugins` container with no route to `postgres`, shared-volume socket, peer-UID check and per-start session token (SEC-045, SEC-046). Owner confirms at G1. | — | ADR-005 / ADR-009 amendment |
 | Q3 | After M5 makes signatures mandatory, may an admin still run an unsigned plugin (local development, in-house plugins)? | Yes, via an explicit per-plugin override with step-up, audit and a permanent UI banner. | ADR-005 clarification |
 | Q4 | Should MFA be mandatory for the admin role once TOTP exists (M3)? | Yes by default for admin, with recovery codes; configurable off with a warning. | ADR-008 amendment |
 | Q5 | Block webhooks to private/RFC 1918 destinations by default? Many SMB webhook targets (chat servers, ticketing) are internal. | Block by default; admin adds exact hosts to an allow-list. | — |
