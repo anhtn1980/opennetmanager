@@ -1,8 +1,8 @@
 {
   "name": "OpenNetManager",
   "repository": "anhtn1980/opennetmanager",
-  "phase": "M0.5 (SPEC-001…004 approved; SPEC-005 next)",
-  "documentation_version": "0.3.0",
+  "phase": "M0.5 complete; M1 planning",
+  "documentation_version": "0.4.0",
   "architecture": "local-first, plugin-first (out-of-process gRPC), vendor-neutral Go modular monolith",
   "target": "SMB/office, system integrators, distributors; single site first (tier S <= 300 devices)",
   "stack": {"core": "Go", "database": "PostgreSQL", "queue": "PostgreSQL", "ui": "React + TypeScript + Vite", "deploy": "Docker Compose"},

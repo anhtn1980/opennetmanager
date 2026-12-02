@@ -6,6 +6,7 @@
 - **Related ADRs / PRD sections:** ADR-001 (scale tiers), ADR-003 (PostgreSQL, partitioned metrics, `MetricStore`), ADR-004 (job queue on Postgres), ADR-005 (plugins return observations), ADR-008 (auth, RBAC, vault, audit), ADR-011 (config backup), ADR-012 (site/collector on every observation), ADR-013 (identity reconciliation); PRD §3 (scale), §4 (cadence and retention), §5 (capability map), §6 (NFRs); Design Review 2026-12 finding **F4**; QA-004 (device ≠ IP), QA-006 (topology confidence).
 - **Milestone:** M0.5-03 (spec). Implemented in M1 (platform tables) and M2 (inventory, discovery, topology); M3/M4 tables are specified here and implemented in their milestones.
 - **Supersedes:** the logical model in [`DATABASE_SCHEMA.md`](../architecture/DATABASE_SCHEMA.md) (to be replaced by a pointer to this spec once approved).
+- **Revision 3 (2026-12-02):** added the columns and table that SPEC-005 needs (SPEC-005 OQ-1): `user_session.step_up_at`, `api_token.last_used_ip`, `job_run.cancel_requested_at`, `discovery_scope.allow_snmp_v2c`/`public_ranges_acknowledged`/`attestation_version`, `identity_operation.reason` and the `api_idempotency` table.
 - **Revision 2 (2026-12-02):** aligned with the cross-review of SPEC-001…004, canonical decisions C1–C16. Identity storage follows SPEC-002 §4.1; observation granularity, capability keys and enums follow SPEC-003; audit hash chain and scope limits follow SPEC-004. Defaults the owner has not yet confirmed are marked **(ACCEPTED, ADR-015)** and listed in §10.
 
 ---
@@ -150,7 +151,7 @@ A merged device (ADR-013, SPEC-002 §3.7) gets `lifecycle_state = 'merged'` and 
 | Job runs | `job_run` | 90 days after `finished_at` | batched delete |
 | Alerts, notifications | `alert`, `notification` | 180 days after resolution / send | batched delete |
 | Config snapshots | `config_snapshot`, `config_blob` | last 90 versions per device | delete older rows, then GC unreferenced blobs |
-| Sessions, enrollment tokens | `user_session`, `collector_enrollment` | on expiry + 7 days | batched delete |
+| Sessions, enrollment tokens, idempotency keys | `user_session`, `collector_enrollment`, `api_idempotency` | on expiry + 7 days (idempotency keys: on expiry) | batched delete |
 
 Retention settings live in `setting` (key `retention.*`); the retention worker is a `job` of kind `maintenance.retention`, runs hourly, and audits each partition drop.
 
@@ -178,6 +179,20 @@ Retention settings live in `setting` (key `retention.*`); the retention worker i
 | updated_by | uuid | ✓ | FK `app_user` |
 
 **`schema_migration`** — Owner: migration runner (§4.18). Not domain data.
+
+**`api_idempotency`** — Owner: `platform`. Stored responses for `Idempotency-Key` on action endpoints (SPEC-005 D13). Not partitioned; expired rows are deleted by the hourly maintenance job.
+
+| Column | Type | N | Notes |
+|---|---|---|---|
+| principal_key | text | | `user:<id>` or `token:<id>`; PK part |
+| key | text | | client-supplied key, ≤ 128 chars; PK part |
+| request_hash | bytea | | SHA-256 of method + path + canonical body; a different hash with the same key returns `422` |
+| status | smallint | | stored HTTP status |
+| response | jsonb | ✓ | stored response body (never contains secrets, SEC-023) |
+| created_at | timestamptz | | |
+| expires_at | timestamptz | | default `created_at + 24 h`; `ix_api_idempotency__expires_at` |
+
+PK `(principal_key, key)`. Retention: delete on expiry (§3.7).
 
 ### 4.2 Sites, locations, collectors
 
@@ -282,6 +297,7 @@ Retention settings live in `setting` (key `retention.*`); the retention worker i
 | client_ip | inet | ✓ | |
 | user_agent | text | ✓ | ≤ 400 |
 | mfa_passed | boolean | | default false |
+| step_up_at | timestamptz | ✓ | last successful re-authentication (SEC-011, SPEC-005); a step-up operation needs `now() - step_up_at <= 5 min` |
 
 **`api_token`** — Owner: `auth`. Scoped tokens for automation.
 
@@ -295,6 +311,7 @@ Retention settings live in `setting` (key `retention.*`); the retention worker i
 | scopes | text[] | | subset of the user's permissions |
 | expires_at | timestamptz | ✓ | |
 | last_used_at | timestamptz | ✓ | updated at most once per minute |
+| last_used_ip | inet | ✓ | source address of the last use (SEC-006), updated together with `last_used_at` |
 | revoked_at | timestamptz | ✓ | |
 
 **`audit_record`** — Owner: `audit`. **Append-only**, partitioned monthly by `occurred_at`.
@@ -388,6 +405,9 @@ AAD for encryption = `id || purpose || version`, so a ciphertext cannot be moved
 | enabled | boolean | | |
 | authorized_by | uuid | ✓ | FK `app_user`; required before `enabled` (CHECK `NOT enabled OR authorized_by IS NOT NULL`) |
 | authorized_at | timestamptz | ✓ | |
+| allow_snmp_v2c | boolean | | default false; SNMPv2c only with an admin opt-in per scope (SEC-027) |
+| public_ranges_acknowledged | boolean | | default false; extra acknowledgement for non-RFC1918/non-ULA ranges (SEC-031) |
+| attestation_version | text | ✓ | version of the attestation text the user confirmed (SEC-034); required when `attestation` is set |
 | attestation | text | ✓ | the authorization statement the user confirmed (SPEC-004 SEC-034); CHECK `NOT enabled OR attestation IS NOT NULL` |
 | deleted_at | timestamptz | ✓ | |
 
@@ -449,6 +469,7 @@ Index: `ix_job__enabled_kind (kind) WHERE enabled AND deleted_at IS NULL`.
 | requested_by | uuid | ✓ | FK `app_user` |
 | correlation_id | text | | |
 | dedupe_key | text | ✓ | `ux_job_run__dedupe_key WHERE status IN ('queued','running')` prevents duplicate concurrent runs of the same job/target |
+| cancel_requested_at | timestamptz | ✓ | set by the cancel API; workers stop within 5 s of seeing it (SEC-033) |
 
 Indexes: `ix_job_run__dequeue (collector_id, priority, run_after) WHERE status = 'queued'`; `ix_job_run__lease (lease_expires_at) WHERE status = 'running'`; `ix_job_run__job (job_id, created_at DESC)`; `ix_job_run__finished (finished_at) WHERE finished_at IS NOT NULL` (retention).
 
@@ -669,6 +690,7 @@ Indexes: `ux_identity_candidate__open_pair (least(device_a_id, device_b_id), gre
 | endpoint_id | uuid | ✓ | for `promote`/`demote` |
 | delta | jsonb | | full row-level delta: every moved row id with its previous FK, overwritten attribute values and `row_version` seen |
 | reverts | uuid | ✓ | for `undo`: the operation it reverts |
+| reason | text | ✓ | operator-supplied reason (≤ 1000 chars) for accept, split, undo and similar actions (SPEC-005) |
 | identity_candidate_id | uuid | ✓ | when applied from a candidate |
 | actor_type | text | | CHECK in (`user`,`system`) |
 | actor_id | uuid | ✓ | FK-less (user may be deleted later) |

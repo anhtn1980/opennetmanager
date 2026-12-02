@@ -15,7 +15,7 @@ Charter, principles, initial architecture, agent conventions.
 | M0.5-04 | Identity reconciliation spec + golden fixtures — SPEC-002 | G1 ✅ (2026-12-02) |
 | M0.5-05 | Plugin protocol v0 — SPEC-003 (proto, manifest schema) | G1 ✅ (2026-12-02) |
 | M0.5-06 | Threat model + SEC-xxx checklist — SPEC-004 | G1 ✅ (2026-12-02) |
-| M0.5-07 | OpenAPI v0 for M1/M2 resources — SPEC-005 | G1 (next) |
+| M0.5-07 | OpenAPI v0 for M1/M2 resources — SPEC-005 | G1 ✅ (2026-12-02) |
 | M0.5-08 | M1 task cards created as GitHub issues | G0 |
 | M0.5-09 | Add Apache-2.0 `LICENSE` + `NOTICE` | G2 ✅ (2026-12-02) |
 

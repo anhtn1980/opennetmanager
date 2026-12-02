@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-02 — M0.5 complete
+- Merged SPEC-005 (OpenAPI v0: `api/openapi.yaml`, `api/.spectral.yaml`) (PR #7). Added ADR-016 (SPEC-005 decisions).
+- SPEC-001 revision 3: `user_session.step_up_at`, `api_token.last_used_ip`, `job_run.cancel_requested_at`, `discovery_scope.allow_snmp_v2c`/`public_ranges_acknowledged`/`attestation_version`, `identity_operation.reason` and the `api_idempotency` table.
+- Updated roadmap, backlog, decision log, status, next actions and handover.
+
 ## 2026-12-02 — M0.5 specs approved
 - Merged SPEC-001 (data model v2), SPEC-002 (identity reconciliation + fixtures), SPEC-003 (plugin protocol v0: proto + JSON schemas) and SPEC-004 (threat model, SEC-001…090) after cross-review and G1 approval (PRs #2–#5).
 - Added ADR-015 (owner decisions A–F); amended ADR-004, ADR-005, ADR-008 and ADR-009; updated PRD §4 retention.
