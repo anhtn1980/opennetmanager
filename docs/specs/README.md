@@ -8,6 +8,6 @@ Specs follow [SPEC_TEMPLATE.md](../development/SPEC_TEMPLATE.md) and pass gate G
 | [SPEC-002](SPEC-002-identity-reconciliation.md) | Device identity reconciliation + [golden fixtures](fixtures/identity/README.md) | Approved 2026-12-02 |
 | [SPEC-003](SPEC-003-plugin-protocol-v0.md) | Plugin protocol v0 (`proto/onm/plugin/v1`, `schemas/`) | Approved 2026-12-02 |
 | [SPEC-004](SPEC-004-threat-model.md) | Threat model and security requirements (SEC-xxx) | Approved 2026-12-02 |
-| SPEC-005 | OpenAPI v0 (`api/openapi.yaml`) | Not started |
+| [SPEC-005](SPEC-005-openapi-v0.md) | OpenAPI v0 (`api/openapi.yaml`, `api/.spectral.yaml`) | In review (G1) |
 
 Cross-spec decisions: [ADR-015](../change-management/adr/ADR-015-m0-5-spec-decisions.md).
