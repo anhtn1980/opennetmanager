@@ -15,3 +15,6 @@ Use a Postgres-backed durable job queue for discovery, backup and notifications.
 
 ## Consequences
 No extra infrastructure in v1. When remote collectors arrive (ADR-012), jobs are dispatched over the collector gRPC stream rather than a new broker. NATS is reconsidered only if tier-M load tests fail.
+
+## Amendment 2026-12-02 (ADR-015)
+The queue is our own `job_run` table (SPEC-001 §3.6); no external queue library schema (River) is used. Identity reconciliation does not use the job queue: the reconciler drains `observation` rows in status `pending` per site, under a per-site advisory lock (SPEC-002 §3.11, C9).

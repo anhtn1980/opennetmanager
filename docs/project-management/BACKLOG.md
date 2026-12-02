@@ -13,11 +13,11 @@ Detailed scope per milestone is in [ROADMAP.md](ROADMAP.md). Items become task c
 - [x] License selected: Apache-2.0 (ADR-010).
 - [x] Runtime, database, queue, UI, auth and deployment ADRs accepted.
 - [x] Owner confirmed ADR-007, ADR-012, ADR-013 and ADR-014 (2026-12-02).
-- [ ] Data model v2 spec.
-- [ ] Identity reconciliation spec + golden fixtures list.
-- [ ] Plugin protocol v0 (proto + manifest schema).
-- [ ] Threat model.
-- [ ] OpenAPI v0.
+- [x] Data model v2 spec (SPEC-001).
+- [x] Identity reconciliation spec + golden fixtures (SPEC-002).
+- [x] Plugin protocol v0 (SPEC-003).
+- [x] Threat model (SPEC-004).
+- [ ] OpenAPI v0 (SPEC-005).
 - [x] Add `LICENSE` and `NOTICE` files.
 - [ ] Create M1 task cards.
 

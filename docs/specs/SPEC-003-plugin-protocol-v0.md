@@ -1,10 +1,10 @@
 # SPEC-003: Plugin protocol v0 (`onm.plugin.v1`)
 
-- **Status:** In review (G1)
+- **Status:** Approved (G1, owner, 2026-12-02). Open-question recommendations and owner-pending defaults accepted — see [ADR-015](../change-management/adr/ADR-015-m0-5-spec-decisions.md).
 - **Author (role):** Architect agent
 - **Approver:** Owner/engineer (G1: plugin-protocol contract)
 - **Related ADRs / PRD sections:** ADR-005 (out-of-process gRPC plugins), ADR-004 (job queue, timeouts, concurrency), ADR-008 (credential vault), ADR-011 (config backup via `config.read`), ADR-012 (remote collectors), ADR-013 (identity reconciliation); PRD §3 (scale), §4 (cadence), §5 (Plugins, Config backup), §6 (NFR); Design Review 2026-12 finding F6.
-- **Milestone:** M0.5 (design hardening), item M0.5-05. Implementation: plugin host, `onm-plugins` container, SDKs and conformance kit in M4. SNMP stays built into the core in M2–M3 (Q5, owner to confirm at G1).
+- **Milestone:** M0.5 (design hardening), item M0.5-05. Implementation: plugin host, `onm-plugins` container, SDKs and conformance kit in M4. SNMP stays built into the core in M2–M3 (Q5, accepted by owner 2026-12-02, ADR-015).
 - **Revision:** r2 (2026-12-02) aligns with the cross-review of SPEC-001…004, canonical decisions C1, C3–C8, C12 and C13. The change list is in the PR conversation.
 - **Contract files:**
   - [`proto/onm/plugin/v1/plugin.proto`](../../proto/onm/plugin/v1/plugin.proto): service and request/response messages
@@ -70,7 +70,7 @@ OpenNetManager depends on vendor plugins written by the project, by integrators 
  └───────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Separate container (from M4, C6, owner to confirm at G1).** Plugin processes run in their own `onm-plugins` container. It uses its own non-root UID, drops all Linux capabilities, receives a scrubbed environment and has **no network route to PostgreSQL** (SPEC-004 SEC-045/046). It can reach the managed LAN. A plugin crash, leak or compromise therefore does not run with the core's rights or reach the core's database.
+- **Separate container (from M4, C6, accepted by owner 2026-12-02, ADR-015).** Plugin processes run in their own `onm-plugins` container. It uses its own non-root UID, drops all Linux capabilities, receives a scrubbed environment and has **no network route to PostgreSQL** (SPEC-004 SEC-045/046). It can reach the managed LAN. A plugin crash, leak or compromise therefore does not run with the core's rights or reach the core's database.
 - **`onm-plugin-runner`** is a small Go binary (a subcommand of the core binary) and is PID 1's only child in `onm-plugins`. It spawns plugin processes on request, applies the launch contract (§3.1.2), relays stderr to the core and reports process stats. **All supervision decisions stay in the core.** The runner ↔ core control channel is an internal interface of the plugin host (task card P-02b), not part of `onm.plugin.v1`, and plugins never see it. When the control connection drops, the runner kills all plugin processes.
 - **One process per plugin per collector.** A process is not started per device or per call. Concurrency happens inside the process (§3.4).
 - **Plugin = gRPC server, core = client.** This matches go-plugin and keeps plugins stateless between calls.
@@ -196,7 +196,7 @@ After `Handshake`, the core calls `Configure` with the admin's plugin configurat
 - SSH host keys and TLS certificate pinning: the core passes the pinned fingerprints. The plugin reports the presented fingerprint (`presented_key_fingerprint`) and fails with `ERROR_CODE_HOST_KEY_MISMATCH` on a mismatch. Trust-on-first-use is decided by the core and audited, never by the plugin.
 - The plugin configuration (`Configure`) must never contain secrets. This is a review rule for manifests; the conformance kit flags `config_schema` properties named `*password*`, `*secret*`, `*token*`, `*community*` or `*key*`.
 
-#### 3.2.2 Process hardening (from M4; C6, owner to confirm at G1)
+#### 3.2.2 Process hardening (from M4; C6, accepted by owner 2026-12-02, ADR-015)
 - **Container** `onm-plugins` (SPEC-004 SEC-045/046) is configured as follows:
   - It runs as the non-root UID `onm-plugin`, with `cap_drop: [ALL]`, `security_opt: no-new-privileges:true`, a `read_only: true` root filesystem and a `tmpfs` at `/tmp`.
   - Its only mounts are the plugin packages volume (read-only) and the IPC volume.
@@ -673,7 +673,7 @@ The database schema is not changed by this spec. The `Plugin` and `Observation` 
 - [ ] The owner approves the lifecycle, the security model and the capability list, or requests changes.
 - [x] The `.proto` files compile with `protoc`. Evidence: libprotoc 35.1 via `grpcio-tools`, see the PR body.
 - [x] The manifest schema is valid JSON Schema 2020-12, and all three examples validate. Negative cases are rejected: `config.write`, a bad ID or semver, an absolute or `..` path, `internet_access: true`, `config.read` over SSH without an allow-list, and configuration-mode or state-changing commands in the allow-list. Evidence: the PR conversation.
-- [ ] The open questions Q1–Q8 have an owner decision or are explicitly deferred. The C6 items (Q3, Q5) are marked "owner to confirm at G1".
+- [ ] The open questions Q1–Q8 have an owner decision or are explicitly deferred. The C6 items (Q3, Q5) are marked "accepted by owner 2026-12-02, ADR-015".
 
 **For the implementation (task cards in §9):**
 - [ ] The plugin host implements §3.1–3.5 and §3.9–3.11. Integration tests use a fake plugin that crashes, hangs, floods logs, violates provenance and leaks canary secrets; each case is detected as specified.
@@ -725,9 +725,9 @@ P-02, P-03, P-05, P-06 and P-08 can run in parallel once P-01 is merged. All car
 |---|---|---|---|
 | Q1 | Proto toolchain in CI | `buf` (lint + breaking + generate) / plain `protoc` | **buf**: breaking-change detection is the main way to enforce §3.12. |
 | Q2 | Python plugin runtime | (a) ship CPython 3.12 in the `onm-server` image, about +50 MB; (b) a separate `onm-server-python` image variant; (c) Python plugins only as PyInstaller executables | **(a)** for M4, because P3 partners mostly write Python. Revisit if image size becomes a problem. |
-| Q3 | Plugin isolation (C6, **owner to confirm at G1**) | same container as the core / separate `onm-plugins` container with a shared UID / plus per-plugin UID, seccomp, Landlock and an egress filter | **Default in this spec: a separate `onm-plugins` container from M4** (own non-root UID, no capabilities, scrubbed environment, no route to PostgreSQL; SEC-045/046). **Per-plugin UID, seccomp + Landlock and a per-plugin egress filter** become an M5 item, together with mandatory signatures. |
+| Q3 | Plugin isolation (C6, **accepted by owner 2026-12-02, ADR-015**) | same container as the core / separate `onm-plugins` container with a shared UID / plus per-plugin UID, seccomp, Landlock and an egress filter | **Default in this spec: a separate `onm-plugins` container from M4** (own non-root UID, no capabilities, scrubbed environment, no route to PostgreSQL; SEC-045/046). **Per-plugin UID, seccomp + Landlock and a per-plugin egress filter** become an M5 item, together with mandatory signatures. |
 | Q4 | Signature format (for M5) | minisign/Ed25519 detached over `CHECKSUMS.sha256` / Sigstore cosign | **Ed25519 detached**: works offline, no transparency-log dependency for LAN-only installs. |
-| Q5 | Is generic SNMP a plugin from M2, or built into the core until M4? (C6, **owner to confirm at G1**) | plugin from M2 / built-in until M4 | **Default in this spec: built-in until M4**, behind Go reader interfaces that already emit `onm.plugin.v1` observation messages. In M4 it is repackaged as the first-party plugin (P-09), and the protocol is declared stable (minor 1) at that release. The trade-off: the protocol is first proven in M4 rather than M2 (risk R1). |
+| Q5 | Is generic SNMP a plugin from M2, or built into the core until M4? (C6, **accepted by owner 2026-12-02, ADR-015**) | plugin from M2 / built-in until M4 | **Default in this spec: built-in until M4**, behind Go reader interfaces that already emit `onm.plugin.v1` observation messages. In M4 it is repackaged as the first-party plugin (P-09), and the protocol is declared stable (minor 1) at that release. The trade-off: the protocol is first proven in M4 rather than M2 (risk R1). |
 | Q6 | Reusing device sessions and SNMPv3 localized keys across calls | forbidden in v0 / allowed in memory with a TTL | **Forbidden in v0**. Measure under 1-minute polling; if the cost is significant, add a minor-version feature with an in-memory, TTL-bounded cache. |
 | Q7 | Who redacts configs | core / plugin / both | **Core** (one implementation); plugins may only normalize volatile lines. |
 | Q8 | Default per-device concurrency | 1 across all plugins / per plugin | **1 across all plugins**, configurable per device or profile: small SMB devices are fragile. |

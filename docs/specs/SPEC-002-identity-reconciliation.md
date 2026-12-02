@@ -1,6 +1,6 @@
 # SPEC-002: Device identity reconciliation
 
-- **Status:** In review (G1)
+- **Status:** Approved (G1, owner, 2026-12-02). Open-question recommendations and owner-pending defaults accepted — see [ADR-015](../change-management/adr/ADR-015-m0-5-spec-decisions.md).
 - **Author (role):** Architect agent
 - **Approver:** Owner/engineer (G1)
 - **Related ADRs / PRD sections:** ADR-013 (identity reconciliation, accepted outline), ADR-012 (multi-site, `site_id`/`collector_id` on every observation), ADR-003 (PostgreSQL), ADR-004 (job queue on Postgres), ADR-005 (out-of-process plugins), ADR-007 (contract-first API), ADR-008 (RBAC); Design Review 2026-12 finding F3; PRD §3 (scale tiers), §4 (cadence/retention), §5 (Inventory, Endpoints, Topology); QA-004, QA-006.
@@ -417,7 +417,7 @@ These are **logical** contracts. The exact DDL comes from SPEC-001, and the Open
 - **Party:** `party ∈ {first, delegated, third}` on the wire (`operator` is set only by the core). A plugin polling a device itself sends `first`. A controller describing a device it manages sends `delegated` and puts that device's identifiers in `Observation.subject`, which may differ from the call target. A controller's client list is `third`.
 - **Clients:** client lists arrive as `ClientSighting` bodies (mac, ip, hostname hint, attached AP/switch/port/SSID ref) under capability `clients.read`. They feed the endpoint fast path (§3.9) exactly like ARP/FDB sightings.
 - **Capabilities used by identity:** `inventory.read`, `interfaces.read`, `neighbors.read`, `fdb.read`, `arp.read`, `clients.read`. There are no write capabilities before M6.
-- **Built-in SNMP** (built in for M2; plugins arrive in M4, C6 owner-pending) emits the same `Identifier` shape. The reconciler does not care whether a plugin or the built-in collector produced an observation.
+- **Built-in SNMP** (built in for M2–M3; plugins arrive in M4, C6 accepted in ADR-015) emits the same `Identifier` shape. The reconciler does not care whether a plugin or the built-in collector produced an observation.
 - Plugins **must not** decide identity or send core device IDs. `observation_id` is assigned by the collector process, not the plugin (§3.11.1).
 
 > Note: K2 from a controller counts as G1 evidence because the controller is authoritative for its own IDs. Delegated data never overwrites attributes held from a direct first-party poll (fixture S10).
@@ -425,7 +425,7 @@ These are **logical** contracts. The exact DDL comes from SPEC-001, and the Open
 ## 5. Security and safety
 
 - **Read-only guarantee:** reconciliation reads stored observations and writes only OpenNetManager's own database. It sends nothing to managed devices.
-- **Authorization (ADR-008). Proposed default, owner to confirm at G1:** `identity.review` (accept or reject candidates; manual promote) for the Operator and Admin roles. `identity.admin` for Admin only: split, undo (including demote), pin/unpin, ambiguity changes, blocklist, the re-score job and the constants override. Viewer gets read-only access to identity data.
+- **Authorization (ADR-008). Proposed default, accepted by owner 2026-12-02, ADR-015:** `identity.review` (accept or reject candidates; manual promote) for the Operator and Admin roles. `identity.admin` for Admin only: split, undo (including demote), pin/unpin, ambiguity changes, blocklist, the re-score job and the constants override. Viewer gets read-only access to identity data.
 - **Strong-identifier change on a known address (SEC-039, C14):** when an observation polled via an address that is an active `mgmt_ip` of device D returns a strong identifier (K1/K2) that **vetoes** D, the reconciler raises the security event `identity.strong_id_changed` with the address, D and the new strong IDs. It fires before any decision. It is not raised for addresses already marked `shared` (VRRP/HA VIPs, §3.5.5), so a VIP alerts once, on its first flap. Legitimate causes include RMA, IP reuse and VIP failover; malicious causes include an impostor device taking over a management IP. Fixtures S03, S03c, S05 and S05c.
 - **Spoofing:** an attacker on an access port can send forged LLDP/CDP or ARP. Mitigations: third-party data never overwrites first-party attributes and never triggers device merges; stub absorption requires an exact MAC/strong-ID match **with a first-party device**; MAC family conflict penalties apply; a spoofed chassis ID that collides with a first-party device's MAC only attaches link evidence (it is flagged for topology through identity confidence and multi-port detection). This is reported to the threat model (SPEC-004) as threat "identity poisoning via L2 adverts".
 - **Plugin isolation:** K2 namespaces stop one plugin from claiming another plugin's or controller's devices.
@@ -494,11 +494,11 @@ These are **logical** contracts. The exact DDL comes from SPEC-001, and the Open
 
 **Settled by the cross-review (C1–C16, no longer open):** the stack model (one Device plus `device_component` members, A-2), the identity tables and kind names (C1, C2), retention (`identity_decision` 90 days, `identity_operation` 13 months; C15), observation IDs and per-site draining (C3, C9), and the `'global'` VRF default (C13).
 
-**Open questions — owner to confirm at G1**
+**Open questions — accepted by owner 2026-12-02, ADR-015**
 1. **Thresholds** `T_ATTACH = 80`, `T_REVIEW = 40`, `MARGIN = 20`: accept as v1 defaults (installation config override, not in the UI)?
-2. **Proposed default, owner to confirm (C):** **never auto-merge** two first-party devices in v1, even when two strong IDs agree (strict reading of ADR-013). The alternative is an opt-in auto-accept above a score of 200, later.
+2. **Accepted default (ADR-015) (C):** **never auto-merge** two first-party devices in v1, even when two strong IDs agree (strict reading of ADR-013). The alternative is an opt-in auto-accept above a score of 200, later.
 3. **Stub absorption and endpoint promotion are automatic** (audited, undoable), on the grounds that they are not "merges of two devices". Agree?
 4. **Cross-site matches** produce a RELOCATE candidate rather than an automatic move. Agree?
-5. **Proposed default, owner to confirm (B):** Operator and Admin may accept or reject identity candidates; split, undo, pin and ambiguity changes are Admin-only (§5).
+5. **Accepted default (ADR-015) (B):** Operator and Admin may accept or reject identity candidates; split, undo, pin and ambiguity changes are Admin-only (§5).
 6. **Randomised MACs:** keep "never correlate" (privacy first), or allow DHCP client-id correlation as an opt-in?
-7. **Proposed default, owner to confirm (C6):** SNMP stays built in for M2; plugins arrive in M4 in a separate container. The reconciler is unaffected either way (§4.3).
+7. **Accepted default (ADR-015) (C6):** SNMP stays built in for M2; plugins arrive in M4 in a separate container. The reconciler is unaffected either way (§4.3).

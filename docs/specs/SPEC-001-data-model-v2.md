@@ -1,12 +1,12 @@
 # SPEC-001: Data model v2
 
-- **Status:** In review (G1)
+- **Status:** Approved (G1, owner, 2026-12-02). Open-question recommendations and owner-pending defaults accepted — see [ADR-015](../change-management/adr/ADR-015-m0-5-spec-decisions.md).
 - **Author (role):** Architect agent
 - **Approver:** Owner/engineer (G1: DB schema contract)
 - **Related ADRs / PRD sections:** ADR-001 (scale tiers), ADR-003 (PostgreSQL, partitioned metrics, `MetricStore`), ADR-004 (job queue on Postgres), ADR-005 (plugins return observations), ADR-008 (auth, RBAC, vault, audit), ADR-011 (config backup), ADR-012 (site/collector on every observation), ADR-013 (identity reconciliation); PRD §3 (scale), §4 (cadence and retention), §5 (capability map), §6 (NFRs); Design Review 2026-12 finding **F4**; QA-004 (device ≠ IP), QA-006 (topology confidence).
 - **Milestone:** M0.5-03 (spec). Implemented in M1 (platform tables) and M2 (inventory, discovery, topology); M3/M4 tables are specified here and implemented in their milestones.
 - **Supersedes:** the logical model in [`DATABASE_SCHEMA.md`](../architecture/DATABASE_SCHEMA.md) (to be replaced by a pointer to this spec once approved).
-- **Revision 2 (2026-12-02):** aligned with the cross-review of SPEC-001…004, canonical decisions C1–C16. Identity storage follows SPEC-002 §4.1; observation granularity, capability keys and enums follow SPEC-003; audit hash chain and scope limits follow SPEC-004. Defaults the owner has not yet confirmed are marked **(OWNER-PENDING)** and listed in §10.
+- **Revision 2 (2026-12-02):** aligned with the cross-review of SPEC-001…004, canonical decisions C1–C16. Identity storage follows SPEC-002 §4.1; observation granularity, capability keys and enums follow SPEC-003; audit hash chain and scope limits follow SPEC-004. Defaults the owner has not yet confirmed are marked **(ACCEPTED, ADR-015)** and listed in §10.
 
 ---
 
@@ -136,8 +136,8 @@ A merged device (ADR-013, SPEC-002 §3.7) gets `lifecycle_state = 'merged'` and 
 | Data | Table(s) | Default | Mechanism |
 |---|---|---|---|
 | Raw metrics (availability, interface, health, generic) | `metric_*_raw` | 30 days | `DROP`/`DETACH` daily partitions |
-| Hourly rollups | `metric_*_1h` | 90 days **(D, OWNER-PENDING)** | drop monthly partitions |
-| Daily rollups | `metric_*_1d` | 13 months **(D, OWNER-PENDING)** | drop monthly partitions |
+| Hourly rollups | `metric_*_1h` | 90 days **(D, ACCEPTED, ADR-015)** | drop monthly partitions |
+| Daily rollups | `metric_*_1d` | 13 months **(D, ACCEPTED, ADR-015)** | drop monthly partitions |
 | Observations | `observation` | 14 days (configurable 7–30) | drop daily partitions |
 | Identity decisions | `identity_decision` | 90 days (C15) | drop monthly partitions |
 | Identity operations | `identity_operation` | 13 months (C15) | drop monthly partitions |
@@ -848,7 +848,7 @@ Indexes: `ux_topology_link__open (layer, a_interface_id, coalesce(b_interface_id
 
 ### 4.12 Plugins and capabilities (SPEC-003)
 
-> Aligned with SPEC-003 on 2026-12-02 (A-5, C5, C12). The manifest carries `plugin_key`, semver, protocol range, capabilities with model/firmware match rules, permissions (including `permissions.ssh_command_allowlist` for `config.read`, C12) and a config JSON schema. Tables store the manifest verbatim plus the indexed subset below. **(C6, OWNER-PENDING)** SNMP stays built-in in M2; the plugin host arrives in M4 and runs plugins in a separate `onm-plugins` container with no network route to PostgreSQL, so plugins never hold DB credentials. `capability` and `device_capability` are created in M2 (the built-in SNMP provider uses them); `plugin` and `plugin_capability` in M4.
+> Aligned with SPEC-003 on 2026-12-02 (A-5, C5, C12). The manifest carries `plugin_key`, semver, protocol range, capabilities with model/firmware match rules, permissions (including `permissions.ssh_command_allowlist` for `config.read`, C12) and a config JSON schema. Tables store the manifest verbatim plus the indexed subset below. **(C6, ACCEPTED, ADR-015)** SNMP stays built-in in M2; the plugin host arrives in M4 and runs plugins in a separate `onm-plugins` container with no network route to PostgreSQL, so plugins never hold DB credentials. `capability` and `device_capability` are created in M2 (the built-in SNMP provider uses them); `plugin` and `plugin_capability` in M4.
 
 **`plugin`** — Owner: `pluginhost` (M4).
 
@@ -1069,7 +1069,7 @@ Written in the **same transaction** as the state change it describes (by the own
 1. **Typed wide tables per metric family**, not one EAV table. An interface poll yields one row with six values rather than six rows; this cuts row overhead (~28 bytes header + item pointer per row) and index entries by ~5× (§6.3). Families with fixed shape: `availability`, `iface`, `health`. Plugin-defined metrics go to a **generic** family keyed by `metric_series`.
 2. **Rates, not counters.** The poller converts SNMP counters (`ifHCInOctets` etc.) to per-second rates, handling 32/64-bit wrap and `sysUpTime` resets; the last counter values live in memory and in `metric_counter_state` (small, upserted) so a restart does not lose one interval.
 3. **`real` (float4)** values: 7 significant digits are enough for bps, percentages and error rates; halves value storage vs `double precision`.
-4. **Raw: daily partitions, 30 days. Hourly rollup: monthly partitions, 90 days. Daily rollup: monthly partitions, 13 months** (decision D, OWNER-PENDING; the coordinator updates PRD §4). Rollups store `avg`, `max` (and `min` where useful) plus `samples`.
+4. **Raw: daily partitions, 30 days. Hourly rollup: monthly partitions, 90 days. Daily rollup: monthly partitions, 13 months** (decision D, ACCEPTED, ADR-015; the coordinator updates PRD §4). Rollups store `avg`, `max` (and `min` where useful) plus `samples`.
 5. **No uuid surrogate**; PK `(entity_id, ts)` serves "series for entity X over a range", the dominant query. A BRIN index on `ts` serves partition-wide scans (rollup job, "top N interfaces in the last hour").
 
 #### 4.17.2 Tables
@@ -1298,7 +1298,7 @@ Dotted lines are soft references into partitioned tables (no FK). Metric tables 
 - **Audit:** `audit_record` is append-only for `onm_app` and hash-chained from M1 (C10); credential decrypts, identity operations, rule and scope changes, purges and partition drops are audited.
 - **Identity poisoning:** third-party evidence (forged LLDP/CDP/ARP) never merges or overwrites first-party identity (`party` on identifiers and observations); a strong-identifier change behind a known management IP raises `identity.strong_id_changed` (C14).
 - **Read-only guarantee:** no table in this spec stores a pending device write. No `*.write` capability exists in the catalogue before M6, and a CHECK forbids adding one (C5).
-- **Plugin isolation (C6, OWNER-PENDING):** plugins run in a separate container with no route to PostgreSQL and never receive DB credentials; they only return observations.
+- **Plugin isolation (C6, ACCEPTED, ADR-015):** plugins run in a separate container with no route to PostgreSQL and never receive DB credentials; they only return observations.
 - **Least privilege:** separate DB roles (§4.18); the application role cannot run DDL.
 - **Backup:** `pg_dump` + master key backed up separately (ADR-008); the restore runbook (M1) must verify that the vault decrypts after restore.
 
@@ -1437,8 +1437,8 @@ Parallelism: after DB-01, cards DB-02…DB-08 touch disjoint paths and can run i
 | A-7 | Audit hash chain mandatory from M1 with retention anchors; vault algorithm, KEK derivation and token hashing per SPEC-004. | **Aligned with SPEC-004 on 2026-12-02** (C10) |
 | A-8 | One L2 domain per site in v1 (`vlan.l2_domain = ''`). | Open — topology work in M2 |
 
-### Open questions — owner to confirm at G1
-These are written into the spec as defaults (marked OWNER-PENDING) and need the owner's confirmation.
+### Open questions — accepted by owner 2026-12-02, ADR-015
+These are written into the spec as defaults (marked ACCEPTED, ADR-015) and need the owner's confirmation.
 
 | ID | Question | Default in this spec |
 |---|---|---|

@@ -1,32 +1,31 @@
 # Project Handover
 
-**Updated:** 2026-12-02 — design review session (branch `claude/opennetmanager-design-review-a7f262`)
+**Updated:** 2026-12-02 (coordinator session; branch `claude/m0.5-decisions`)
 
 ## Status
-M0 complete; **M0.5 Design hardening** in progress. Documentation only, no code yet. The owner accepted scope and stack on 2026-12-02 and delegated the license and config-backup decisions to the agent.
+M0.5 Design hardening: 4 of 5 specs are approved and merged (SPEC-001…004). The repository still contains documentation and contracts only (proto and JSON schemas), with no application code.
 
-## Done this session
-- Deep design review → `docs/architecture/DESIGN_REVIEW_2026-12.md` (14 findings).
-- PRD v0.1 → `docs/product/PRODUCT_REQUIREMENTS.md` (personas, scale tiers, NFRs).
-- ADR-001…014 → `docs/change-management/adr/`.
-- Agent workflow + templates → `docs/development/AGENT_WORKFLOW.md`, `SPEC_TEMPLATE.md`, `TASK_CARD_TEMPLATE.md`, `REPORT_TEMPLATE.md`.
-- Roadmap v2, Backlog, Decision Log, Current Status and Next Actions rewritten.
-- Owner accepted all 14 ADRs; Apache-2.0 `LICENSE` (official text, SHA-256 cfc7749b…) and `NOTICE` added.
+## Done in this session
+- Design review, PRD, ADR-001…014, agent workflow and license (PR #1).
+- SPEC-001…004 were written by 4 parallel agent sessions, cross-reviewed by the coordinator (alignment rules C1–C16), revised, approved by the owner and merged (PRs #2–#5).
+- ADR-015 records the owner decisions A–F. ADR-004/005/008/009 are amended. PRD §4 retention is updated. The specs index is at `docs/specs/README.md`. `DATABASE_SCHEMA.md` is marked superseded.
 
 ## In progress
-None. The session ended on clean document state.
+Nothing.
 
 ## Next
-See `docs/project-management/NEXT_ACTIONS.md`: write the SPEC-001…005 spec PRs (SPEC-001, 002, 003 and 004 in parallel; SPEC-005 after SPEC-003).
+SPEC-005 OpenAPI v0, then the M1 task cards (see `docs/project-management/NEXT_ACTIONS.md`).
 
-## Awaiting owner decision
-- None. ADR-007/012/013/014 were accepted and `LICENSE`/`NOTICE` added on 2026-12-02.
+## Awaiting owner
+- Turn on GitHub private vulnerability reporting (SPEC-004 Q11).
+- G1 review of SPEC-005 once it is written.
 
 ## Notes and traps
-- No device-write code until M6 (G2). Plugins with `*.write` capabilities must be rejected.
-- Do not start M1 coding before the M0.5 specs pass G1.
-- `SESSION_SUMMARY.md` is deprecated; this file is the single handover.
-- Repository docs are in English; owner communication is in Vietnamese.
+- The plugin host is **M4**, not M2. M2 uses the built-in SNMP collector, which must emit the SPEC-003 `Identifier`/observation shapes.
+- No device writes before M6 (G2). No `*.write` capability exists anywhere.
+- Cite `SEC-NNN` items in PRs that touch security (SEC-088).
+- `buf` has not been run on the protos yet; add it to CI in M1.
+- Repository docs are written in English; the owner communicates in Vietnamese.
 
 ## Read first
-`AGENTS.md` → `docs/development/AGENT_WORKFLOW.md` → `docs/architecture/DESIGN_REVIEW_2026-12.md` → `docs/product/PRODUCT_REQUIREMENTS.md` → `docs/change-management/DECISION_LOG.md` → `docs/project-management/ROADMAP.md`.
+`AGENTS.md` → `docs/development/AGENT_WORKFLOW.md` → `docs/specs/README.md` → ADR-015 → the relevant SPEC.

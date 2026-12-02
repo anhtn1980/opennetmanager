@@ -23,3 +23,10 @@ Plugins cannot write to the database; they return normalized observations. Each 
 
 ## Follow-up actions
 Plugin protocol v0 `.proto` and manifest schema (M0.5-05).
+
+## Amendment 2026-12-02 (ADR-015, decision A)
+- SNMP discovery and polling are built into the core until M4. The plugin host and SDKs land in M4.
+- Plugins run in a separate `onm-plugins` container under their own non-root UID, launched by `onm-plugin-runner`. The container has no capabilities, a scrubbed environment and no network route to PostgreSQL.
+- The gRPC socket is on a shared volume: directories 2750, sockets 0660, group `onm-ipc` (core UID only). Calls also require a per-start session token and pass a peer-UID check (SPEC-003 §3.2).
+- New capability `clients.read`, used by controller plugins. Observations carry `subject` and `party` (SPEC-003).
+- Signature format: Ed25519 detached signatures over `CHECKSUMS.sha256`, mandatory in M5. Unsigned plugins after M5 run only with an audited per-plugin admin override.
