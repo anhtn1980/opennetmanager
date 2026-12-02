@@ -11,3 +11,9 @@ Device credentials are stored in an encrypted vault table using an envelope key 
 
 ## Consequences
 Backup must include the master key, stored separately from the database dump. Restore procedures document this.
+
+## Amendment 2026-12-02 (ADR-015, decisions B, E, F)
+- **Master key:** loaded from a file or Docker secret only (mode 0400). The server refuses to start if the file is missing or readable by group/world. Environment-variable loading is for development only and logs a startup warning (SPEC-004 SEC-013).
+- **Permissions:** `identity.review` (accept/reject candidates) goes to operator and admin. Split, undo, pin and ambiguity changes are admin-only. A new `export` permission goes to operator and admin by default and can be assigned to viewers.
+- **MFA:** once TOTP exists (M3), it is mandatory by default for the admin role, with recovery codes.
+- **Audit:** hash-chained from M1, with anchor records before retention drops (SPEC-001 §4.3, SPEC-004 SEC-042).

@@ -1,6 +1,6 @@
 # SPEC-004: Threat model and security requirements
 
-- **Status:** In review (G1)
+- **Status:** Approved (G1, owner, 2026-12-02). Open-question recommendations and owner-pending defaults accepted — see [ADR-015](../change-management/adr/ADR-015-m0-5-spec-decisions.md).
 - **Author (role):** Architect agent
 - **Approver:** Owner/engineer (G1)
 - **Related ADRs / PRD sections:** ADR-004, ADR-005, ADR-007, ADR-008, ADR-009, ADR-011, ADR-012, ADR-013; [PRD §5–§7](../product/PRODUCT_REQUIREMENTS.md); [SECURITY_ARCHITECTURE.md](../architecture/SECURITY_ARCHITECTURE.md); [Design Review 2026-12](../architecture/DESIGN_REVIEW_2026-12.md) finding **F9**; [SECURITY.md](../../SECURITY.md)
@@ -382,14 +382,14 @@ Each item is **testable** and tagged with the milestone by which it must be sati
 ### 5.2 Authorization
 | ID | Requirement | M | Verify |
 |---|---|---|---|
-| SEC-010 | RBAC enforced in the application layer for every operation using the permission declared in OpenAPI; CI fails if an operation lacks a declared permission; a role-matrix test (viewer/operator/admin × every operation) runs in CI. Identity reconciliation (SPEC-002): operator and admin may accept/reject merge candidates; split, undo, pin and ambiguity-setting changes are admin-only (proposed default, owner to confirm at G1). | M1 (identity rules M2) | T |
+| SEC-010 | RBAC enforced in the application layer for every operation using the permission declared in OpenAPI; CI fails if an operation lacks a declared permission; a role-matrix test (viewer/operator/admin × every operation) runs in CI. Identity reconciliation (SPEC-002): operator and admin may accept/reject merge candidates; split, undo, pin and ambiguity-setting changes are admin-only (proposed default, accepted by owner 2026-12-02, ADR-015). | M1 (identity rules M2) | T |
 | SEC-011 | Step-up re-authentication (password, or MFA when enrolled) within the last 5 min for: credential create/update/delete/test, scope create/expand, plugin install/enable, user and role changes, API token creation, notification channel changes, unredacted config view/export, backup export, master-key operations. | M1 (MFA step-up M3) | T |
 
 ### 5.3 Credential vault and cryptography
 | ID | Requirement | M | Verify |
 |---|---|---|---|
 | SEC-012 | Envelope encryption: 256-bit master key → KEK via HKDF-SHA-256; one random DEK per secret; AEAD (AES-256-GCM or XChaCha20-Poly1305) with AAD = record ID + purpose; ciphertext records `key_id` for rotation. Only Go standard library or `golang.org/x/crypto` primitives; no custom crypto. | M1 | T, R |
-| SEC-013 | Master key loaded from a file (Docker secret, mode 0400, owned by the service user); server refuses to start if the file is missing, empty or group/world-readable. Never stored in DB, image, logs, crash output or support bundles. **File/Docker secret only** in every supported deployment; an env-var source exists only in dev mode and logs a loud warning at every start (proposed default, owner to confirm at G1 — Q1). | M1 | T, R |
+| SEC-013 | Master key loaded from a file (Docker secret, mode 0400, owned by the service user); server refuses to start if the file is missing, empty or group/world-readable. Never stored in DB, image, logs, crash output or support bundles. **File/Docker secret only** in every supported deployment; an env-var source exists only in dev mode and logs a loud warning at every start (proposed default, accepted by owner 2026-12-02, ADR-015 — Q1). | M1 | T, R |
 | SEC-014 | Master-key rotation re-wraps all DEKs without downtime; runbook covers loss (credentials must be re-entered) and rotation. | M1 design (`key_id`), M5 tooling | T, D |
 | SEC-015 | Secrets are decrypted only just-in-time in the process that uses them, held for the duration of one call, never cached across jobs, and zeroed best-effort after use. | M2 | R |
 
@@ -569,7 +569,7 @@ Security work is mostly owned by feature cards; these cards hold the cross-cutti
 | RR-10 | Third-party plugin dependencies (e.g. Python packages) are outside ONM's CI and SBOM. | Medium | Signing proves who published, not what they bundled. Conformance kit could add an SBOM requirement later. |
 
 ### 10.2 Open questions for the owner
-After the cross-review of SPEC-001…004, every recommendation below is written into the requirements as the **proposed default, owner to confirm at G1**. Q2 is resolved by the cross-spec default (C6).
+After the cross-review of SPEC-001…004, every recommendation below is written into the requirements as the **proposed default, accepted by owner 2026-12-02, ADR-015**. Q2 is resolved by the cross-spec default (C6).
 
 | # | Question | Recommendation (proposed default) | ADR affected |
 |---|---|---|---|

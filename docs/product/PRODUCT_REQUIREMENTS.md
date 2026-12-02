@@ -28,14 +28,16 @@ OpenNetManager is a self-hosted, multi-vendor LAN management platform for small 
 | Data | Default interval | Retention |
 |---|---|---|
 | Availability (ICMP/TCP) | 60 s | raw 30 days |
-| Interface counters and status | 5 min (1 min optional for ≤ 100 devices) | raw 30 days; hourly rollup 13 months |
+| Interface counters and status | 5 min (1 min optional for ≤ 100 devices) | raw 30 days; hourly rollup 90 days; daily rollup 13 months (ADR-015 D) |
 | Device health (CPU, memory, temperature, PoE) | 5 min | as above |
 | Inventory and topology rediscovery | 24 h, plus on demand | history of changes 13 months |
 | ARP/FDB/endpoint sightings | 15 min | 90 days |
 | Syslog and traps | streaming | 30 days (configurable) |
 | Events and alerts | — | 180 days |
 | Config snapshots | daily and on change | last 90 versions per device |
-| Audit records | — | 1 year minimum |
+| Audit records | — | 13 months (always ≥ 1 year) |
+| Observations (raw evidence) | — | 14 days (configurable 7–30) |
+| Identity decisions | — | 90 days |
 
 ## 5. Capability map
 | Domain | Capabilities | Milestone |

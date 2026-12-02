@@ -1,6 +1,6 @@
 # Database Schema (Logical)
 
-This is the M0 logical model. PostgreSQL was selected in ADR-003; missing entities are listed in Design Review finding F4 and will be specified in SPEC-001 (data model v2).
+> **Superseded** by [SPEC-001 Data model v2](../specs/SPEC-001-data-model-v2.md) (approved 2026-12-02). This page is kept as the original M0 logical model for history.
 
 ## Entities
 - **Device:** stable identity, display name, vendor/model hints, serial/fingerprint where available, lifecycle state, site/location and timestamps.

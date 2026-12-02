@@ -9,3 +9,8 @@ The reference deployment is Docker Compose with `onm-server` (Go binary plus emb
 
 ## Consequences
 The install guide, backup/restore and upgrade runbooks are part of the M1/M2 definition of done.
+
+## Amendment 2026-12-02 (ADR-015, decisions A and F)
+- From M4 the Compose stack has three services: `onm-server`, `postgres` and `onm-plugins`. `onm-plugins` has no network route to `postgres` and shares only the IPC volume with `onm-server`.
+- PostgreSQL publishes no host port. Its passwords are Docker secrets.
+- Host networking (needed for raw ARP/L2 sweeps) is an opt-in Compose profile only. By default, ARP and FDB data come from SNMP tables.
