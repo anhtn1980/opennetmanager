@@ -53,9 +53,9 @@ Every collector or plugin output is an immutable `Observation` (ADR-013 §1) tha
 | Class | Party | Produced by | Can create | Can change first-party attributes |
 |---|---|---|---|---|
 | `DeviceObservation` | **first-party**: the device describes itself | SNMP poll of the target; a plugin inventory call for one device | Device | yes |
-| `DeviceObservation` (delegated) | **delegated**: an authoritative manager describes a device it manages | Controller plugins (wireless/SD-WAN controllers, cloud managers) | Device | only attributes not held from a direct first-party observation |
+| `DeviceObservation` (delegated) | **delegated**: an authoritative manager describes a device it manages | Controller plugins (wireless/SD-WAN controllers, cloud managers). Arrives as a plugin `Observation` whose `subject` (the identifiers of the device described, which may differ from the call target) and `party = delegated` are set (SPEC-003) | Device | only attributes not held from a direct first-party observation |
 | `NeighborObservation` | **third-party**: device X describes neighbour Y | LLDP/CDP remote tables | stub Device | no |
-| `EndpointSighting` | **third-party** | ARP, FDB, DHCP lease and ND tables; plugin client lists | Endpoint | no |
+| `EndpointSighting` | **third-party** | ARP, FDB, DHCP lease and ND tables; controller client lists arriving as plugin `ClientSighting` bodies (capability `clients.read`: mac, ip, hostname hint, attached AP/switch/port/SSID ref) | Endpoint | no |
 | `ReachabilityObservation` | none (IP only) | ICMP/TCP sweep | nothing (address sighting only) | no |
 
 Delegated observations count as first-party for scoring, vetoes and ambiguity rules; attribute precedence is direct first-party > delegated > third-party. Third-party data can add evidence and attach to an existing entity, but it can never cause a merge of two first-party Devices and can never overwrite first-party attributes. This limits identifier spoofing: forged LLDP frames from an untrusted port can at worst create or attach to a stub (§5).
@@ -64,16 +64,18 @@ Delegated observations count as first-party for scoring, vetoes and ambiguity ru
 
 Values are normalised before use: MACs become lower-case colon form; serials are trimmed, upper-cased, with internal whitespace collapsed; IPs are canonical text plus `vrf` (default `global`); sysName is lower-cased with the domain suffix stripped only for comparison. An identifier that fails validation is **kept as evidence with weight 0** and reason `invalid:<rule>`, so the UI can explain why it was ignored.
 
+**Canonical wire and storage shape** (shared with SPEC-001 and SPEC-003). An identifier has the fields `kind`, `value`, `namespace` (required for `vendor_api_id`, as `<plugin_id>/<controller_instance_id>/<id_type>`), `subtype` (for `lldp_chassis_id`), `party` (`first|delegated|third|operator`) and `component` (for `serial`: `chassis|stack_member|module`; `module` serials are ignored for identity). The kind names are exactly: `serial`, `vendor_api_id`, `lldp_chassis_id`, `base_mac`, `interface_mac`, `snmp_engine_id`, `sys_object_id`, `sys_name`, `mgmt_ip`, `endpoint_mac`. Catalogue rows K7 (the fingerprint) and K8 (sysName alone) are **computed by the core** from `sys_object_id` + `sys_name`; they are never sent on the wire. K3 and K9 are the same wire kind, `lldp_chassis_id`, split by `subtype`. No strength column is stored: the weights below live in code (`ALGORITHM_VERSION`).
+
 | # | Kind | Source | Scope | Class | Match weight | On conflict | Known pitfalls |
 |---|---|---|---|---|---|---|---|
 | K1 | `serial` (chassis) | ENTITY-MIB `entPhysicalSerialNum` where `entPhysicalClass = chassis(3)` or `stack(11)`; vendor MIBs; plugin `chassis_serial` | **global** (namespace = vendor) | strong | **100** | **veto** (first-party vs first-party) | Placeholders (`""`, `0`, `N/A`, `None`, `To be filled by O.E.M.`, `123456789`, `SerialNumber`, all-same-character); **module/PSU/SFP serials reported as chassis** (filter by entPhysicalClass and containment root); stacks report one serial **per member** (set-valued, §3.5.3); virtual appliances have no serial or a cloned one; RMA changes it. |
 | K2 | `vendor_api_id` | Plugin (controller device ID, cloud device ID, licence/software ID) | **global** (namespace = `<plugin_id>/<controller_instance_id>/<id_type>`) | strong | **100** | **veto** within the same namespace | IDs are only unique inside one controller; re-adoption can mint a new ID; a buggy plugin can repeat IDs (contained by the namespace). Never compared across namespaces. |
 | K3 | `lldp_chassis_id` subtype 4 (macAddress) | Own `lldpLocChassisId` (first-party) or neighbour `lldpRemChassisId` (third-party) | site | strong (MAC family) | **80** | see MAC family | Stacks advertise the master's MAC, which changes on master failover; some devices advertise a per-port MAC; FHRP or locally administered MACs (blocklisted). |
 | K4 | `base_mac` | BRIDGE-MIB `dot1dBaseBridgeAddress`; vendor system MAC; plugin `base_mac` | site | strong (MAC family) | **70** | MAC family −30 | Equal to the LLDP chassis MAC on most switches (same fact, not additive); all zeros or broadcast on some firmware; cloned in VM templates; changes on stack failover or mainboard RMA. |
-| K5 | `interface_mac_set` | IF-MIB `ifPhysAddress` (unicast, globally administered, not blocklisted); plugin interface list | site | medium (MAC family) | **70 × J** (Jaccard), only if \|∩\| ≥ 1 and J ≥ 0.3 | none | SVIs, sub-interfaces and bridges share one MAC (set semantics remove repeats); tunnels and loopbacks have none; VRRP/HSRP virtual MACs appear in ifTable on some platforms (blocklisted); hypervisor vNIC MACs can be regenerated; partial SNMP views return a subset. |
+| K5 | `interface_mac` (scored as a set) | IF-MIB `ifPhysAddress` (unicast, globally administered, not blocklisted); plugin interface list | site | medium (MAC family) | **70 × J** (Jaccard), only if \|∩\| ≥ 1 and J ≥ 0.3 | none | SVIs, sub-interfaces and bridges share one MAC (set semantics remove repeats); tunnels and loopbacks have none; VRRP/HSRP virtual MACs appear in ifTable on some platforms (blocklisted); hypervisor vNIC MACs can be regenerated; partial SNMP views return a subset. |
 | K6 | `snmp_engine_id` | SNMP-FRAMEWORK-MIB `snmpEngineID` / SNMPv3 discovery | site | medium | **50** | −20 | Cloned VM or config images keep the same engine ID; some agents derive it from an IP and change it on renumbering. RFC 3411 format 3 (MAC) is **re-typed into the MAC family** with the embedded MAC as value (weight 70) and is not counted twice. |
-| K7 | `sys_fingerprint` | `sysObjectID` + `sysName` (both present, sysName not default) | site | medium | **35** | none | Default hostnames (`switch`, `router`, `mikrotik`, `localhost`, `ubnt`, `openwrt`, `fortigate`, model-number-as-name, …) are blocklisted; hostnames are reused after replacement (fixture S09); renames are normal. sysObjectID alone is only a type hint (weight 0). |
-| K8 | `sys_name` (alone) | sysName without sysObjectID; LLDP `SysName` TLV; DHCP hostname | site | weak | **10** | none | As K7, plus DHCP hostnames are user-chosen and often non-unique. |
+| K7 | fingerprint (derived from `sys_object_id` + `sys_name`) | `sysObjectID` + `sysName` (both present, sysName not default) | site | medium | **35** | none | Default hostnames (`switch`, `router`, `mikrotik`, `localhost`, `ubnt`, `openwrt`, `fortigate`, model-number-as-name, …) are blocklisted; hostnames are reused after replacement (fixture S09); renames are normal. sysObjectID alone is only a type hint (weight 0). |
+| K8 | `sys_name` (alone, derived when `sys_object_id` is absent or differs) | sysName without sysObjectID; LLDP `SysName` TLV; DHCP hostname | site | weak | **10** | none | As K7, plus DHCP hostnames are user-chosen and often non-unique. |
 | K9 | `lldp_chassis_id` other subtypes (1 chassisComponent, 2 interfaceAlias, 3 portComponent, 6 interfaceName, 7 local) and CDP `Device-ID` | First- or third-party | site | weak–medium | **30** | none | Subtype 7 often carries the hostname (same pitfalls as K7); subtype 5 (networkAddress) is **re-typed to K10**; CDP Device-ID can be a hostname, a hostname plus serial, or `SEP<mac>` (re-typed to the MAC family when it matches `SEP[0-9A-F]{12}`). |
 | K10 | `mgmt_ip` | The polled target; LLDP management-address TLV; plugin `mgmt_ip` | site + vrf | weak | **15** | none | VRRP/HSRP/CARP virtual IPs, HA cluster IPs, NAT and port forwarding, proxy-ARP, DHCP renumbering, overlapping RFC 1918 space across sites. **Never sufficient alone** (ADR-013 §2), so 15 < T_REVIEW by design. |
 | K11 | `endpoint_mac` | ARP/FDB/DHCP/ND sighting | site | endpoint key | n/a (exact key, §3.9) | n/a | Randomised (locally administered) MACs on phones and laptops; proxy-ARP (one MAC, many IPs, fixture S08); VM MAC moves (vMotion); duplicate MACs from cloned VMs. |
@@ -87,10 +89,10 @@ Values are normalised before use: MACs become lower-case colon form; serials are
 
 ### 3.3 Identity state (logical)
 
-- `device_identifier`: (device_id, kind, namespace, value, subtype, scope `global|site`, site_id, party `first|third|operator`, status `active|retired|ambiguous`, pinned bool, first_seen, last_seen, last_observation_id). A device holds many identifiers, including several values of one kind (stack serials, retired MACs).
+- `device_identifier`: (device_id, kind, namespace, value, subtype, scope `global|site`, site_id, party `first|delegated|third|operator`, component (serial only), status `active|retired|ambiguous`, pinned bool, first_seen, last_seen, last_observation_id). A device holds many identifiers, including several values of one kind (stack serials, retired MACs).
 - **Uniqueness:** at most one *active* device may hold a given (scope, kind, namespace, value) for strong kinds K1–K4. The reconciler never creates a second holder: if it would, it opens a candidate instead (§3.6). Medium and weak kinds may have several holders.
 - `pinned` identifiers are set by an operator (split, accepted merge, manual edit). The reconciler never moves or retires a pinned identifier.
-- Device lifecycle states used here **[A-1]**: `stub` (third-party evidence only), `discovered` (first-party seen), `managed`, `retired`, `merged` (an alias pointing to its survivor).
+- Device lifecycle states used here **[A-1]**: `stub` (third-party evidence only), `discovered` (first-party seen), `managed`, `retired`, `merged` (an alias pointing to its survivor through `merged_into_id`). A replaced device points to its replacement through `replaced_by_id`.
 - `identity_decision`: one row per reconciled observation, holding the outcome, the target entity, a per-kind score breakdown, the thresholds and `algorithm_version`.
 
 ### 3.4 Constants
@@ -161,6 +163,10 @@ func reconcileDevice(obs, ids) -> Decision:
                          key = (score, strongestMatchedKindRank, D.created_at asc, D.id asc))
     best, second := eligible[0], eligible[1]                          # either may be nil
 
+    for v in scored where v.veto and holdsActiveAddress(v.D, obs.target) and not isShared(obs.site_id, obs.target):
+        raiseSecurityEvent("identity.strong_id_changed", address=obs.target,
+                           previous=v.D, observed=strongIds(ids))     # SEC-039, §5; fires before any decision
+
     if best and best.score >= T_ATTACH:
         if best.D.site_id != obs.site_id:                              # matched only on global ids
             N := createDevice(obs, ids, state=discovered)
@@ -191,7 +197,7 @@ func reconcileDevice(obs, ids) -> Decision:
 
 #### 3.5.3 Set-valued strong identifiers (stacks)
 
-A stack or virtual chassis is **one Device** with one `serial` identifier per member and member metadata (`member_index`, `role`, `present`) **[A-2]**. G1 matches if the observed serial set and the device serial set **intersect**; it vetoes only if both are non-empty, first-party and **disjoint**. On attach:
+A stack or virtual chassis is **one Device** with one `serial` identifier (`component = stack_member`) per member. Member metadata (`member_index`, `role`, `present`) lives in SPEC-001's `device_component` rows **[A-2]**. G1 matches if the observed serial set and the device serial set **intersect**; it vetoes only if both are non-empty, first-party and **disjoint**. On attach:
 - New serials are added (audit `identity.identifier.added`).
 - Serials missing from a complete observation (the plugin or MIB reported the full member list) are set to `present=false` and are not deleted. A member that has been absent for 7 days produces a `stack.member.absent` event; the identifier is retired only by the operator or after 30 days.
 - A changed stack MAC (master failover) retires the old `base_mac`/LLDP MAC value and adds the new one. The −30 G2 conflict does not prevent attach because G1 already scores 100 (fixture S04).
@@ -223,7 +229,7 @@ A stack or virtual chassis is **one Device** with one `serial` identifier per me
 | Type | Meaning | Created when | Accept does |
 |---|---|---|---|
 | `MERGE` | A and B are probably the same device | Score in [T_REVIEW, T_ATTACH); two devices ≥ T_ATTACH for one observation; or a close runner-up | Merge B into A (§3.7.1) |
-| `REPLACE` | New device N replaces retired hardware O (RMA) | Strong-ID veto, pre-veto score ≥ T_REVIEW, O not seen first-party for ≥ REPLACE_GRACE | N inherits O's operator-owned attributes (display name, location, tags, notes, alert-rule bindings, config-backup lineage link); O → `retired` with `replaced_by = N`. Metric histories stay separate but linked. |
+| `REPLACE` | New device N replaces retired hardware O (RMA) | Strong-ID veto, pre-veto score ≥ T_REVIEW, O not seen first-party for ≥ REPLACE_GRACE | N inherits O's operator-owned attributes (display name, location, tags, notes, alert-rule bindings, config-backup lineage link); O → `retired` with `replaced_by_id = N`. Metric histories stay separate but linked. |
 | `RELOCATE` | A device moved to another site | Global strong ID matches a device at another site | Merge the provisional device N at the new site into the original device; the device's `site_id` becomes the new site; site-scoped identifiers at the old site are retired |
 
 A candidate stores both device IDs, the type, the score, the full breakdown, the triggering observation IDs, `status` (`open|accepted|rejected|expired|superseded`), and its creator, decider and timestamps. Only one open candidate may exist per unordered device pair and type. New evidence updates the existing candidate's score and evidence and does not open a second one.
@@ -250,7 +256,7 @@ All operations are **logical and reversible**. No observation, identifier or his
 #### 3.7.1 Merge (B into survivor A)
 1. Lock both device rows (ascending id order).
 2. Re-point B's identifiers, interfaces (matched by normalised interface key; on a conflict the newer first-party observation wins and the loser is kept as `retired`), address assignments, topology link endpoints, open events/alerts, and config-snapshot lineage to A.
-3. B → `state=merged`, `merged_into=A`. API reads of B return `301`-style redirect metadata to A **[A-4]**.
+3. B → `state=merged`, `merged_into_id=A`. API reads of B return `301`-style redirect metadata to A **[A-4]**.
 4. Values that conflicted (for example two serials) become `pinned` identifiers of A, so the veto no longer separates them.
 5. Write `identity_operation(op=merge)` with the full **row-level delta** (every moved row ID with its previous foreign key and any overwritten attribute value) and emit `identity.device.merged`.
 
@@ -275,7 +281,7 @@ An operator selects identifiers (and optionally interfaces) on device A to move 
 | `identity.identifier.pinned` / `.edited` / `.blocklisted` | user | identifier | before/after |
 | `endpoint.promoted` / `.demoted` | system or user | endpoint, device | trigger |
 
-Every record carries `correlation_id` (job run or API request), `site_id` and the actor. Retention: AuditRecord ≥ 1 year (PRD §4); `identity_decision` 13 months (aligned with inventory change history); `identity_operation` for as long as either device exists, plus 1 year.
+Every record carries `correlation_id` (job run or API request), `site_id` and the actor. Retention: AuditRecord ≥ 1 year (PRD §4); `identity_decision` **90 days**, partitioned monthly (high volume; the durable record of each identity change is the operation and audit trail); `identity_operation` **13 months** (aligned with inventory change history). Undo is offered only while the operation row exists.
 
 ### 3.9 Endpoints and promotion
 
@@ -310,7 +316,7 @@ Rules:
 
 **Promotion (Endpoint → Device):**
 - **Automatic:** after a first-party Device decision commits, every active Endpoint at the same site whose MAC equals one of the device's MAC-family identifiers is promoted: `endpoint.state=promoted`, `promoted_to=device_id`. Its sighting history stays readable through the device, and assignments move to the matching interface. Audited (`endpoint.promoted`, actor=system) and undoable. This is attachment of third-party evidence to a first-party identity, not a device merge.
-- **Manual:** an operator promotes an endpoint (for example a printer to monitor). A Device is created in state `managed` with the endpoint MAC as an `interface_mac_set` member (`party=operator`, `pinned`). A later SNMP poll then scores G2 = max(70 × J, T_ATTACH for a pinned value) = 80 + G5 = 15 = 95 ≥ T_ATTACH and attaches (fixture S16b).
+- **Manual:** an operator promotes an endpoint (for example a printer to monitor). A Device is created in state `managed` with the endpoint MAC as an `interface_mac` identifier (`party=operator`, `pinned`). A later SNMP poll then scores G2 = max(70 × J, T_ATTACH for a pinned value) = 80 + G5 = 15 = 95 ≥ T_ATTACH and attaches (fixture S16b).
 - **Demote** (undo of promotion) restores the endpoint and moves sightings back. It is refused (`409`) while first-party evidence still holds the endpoint's MAC, because the endpoint would be re-promoted at the next poll. Use split instead (fixture S16c).
 - Retired identifiers never score. They are kept only as history.
 
@@ -319,25 +325,25 @@ Rules:
 - Every observation carries `site_id` and `collector_id`. A collector may only emit observations for its own enrolled site (enforced at ingest **[A-5]**).
 - **Site-scoped kinds** (K3–K11) match only within the same site, because RFC 1918 addresses, hostnames and even MACs on isolated L2 domains legitimately repeat across sites.
 - **Global kinds** (K1, K2) match across sites but **never auto-attach across sites**: a cross-site match creates a device at the observing site plus a `RELOCATE` candidate (fixture S15). This catches genuinely moved devices without letting one site's collector rewrite another site's inventory.
-- Reconciliation work is partitioned by `site_id` (§3.11). Global-key locks serialise the rare cross-site cases.
-- Within a site, `mgmt_ip` is additionally scoped by `vrf` once SPEC-001 models VRFs **[A-6]**. Until then vrf = `global`.
+- Reconciliation is serialised per site by a per-site advisory lock (§3.11). Global-key locks serialise the rare cross-site cases.
+- Within a site, `mgmt_ip` and endpoint IP assignments are additionally scoped by `vrf` (modelled in SPEC-001 **[A-6]**). The default VRF value is `'global'`.
 
 ### 3.11 Idempotency, ordering and concurrency
 
 #### 3.11.1 Idempotent ingest
-`observation_id` is a UUIDv7 assigned by the collector or plugin host, with a uniqueness constraint on (collector_id, observation_id). Re-delivery from a remote collector's buffer is `ON CONFLICT DO NOTHING`. `identity_decision` has primary key `observation_id`, so replaying reconciliation returns the stored decision.
+On the wire a plugin sends one Observation per record. Ingest groups them per (call, subject device, body type) into **one** `observation` row with a canonical array payload; metrics go only to the MetricStore and never reach the reconciler. Each `observation` row gets a UUIDv7 `observation_id` assigned by the **collector process** (built-in or remote) at ingest, before any buffering, so a replay from a remote collector's buffer carries the same ID. The row is unique on (collector_id, observation_id), and re-delivery is `ON CONFLICT DO NOTHING`. `identity_decision` has primary key `observation_id`, so replaying reconciliation returns the stored decision.
 
 #### 3.11.2 Concurrency model
-- **Ingest is concurrent; reconciliation is serial per site.** Observations go into the Postgres job queue (ADR-004) with partition key `identity:<site_id>`, so one worker at a time reconciles a site and different sites run in parallel. This makes per-site decisions deterministic and removes races between two observations that share a serial (fixture S11).
+- **Ingest is concurrent; reconciliation is serial per site.** Ingest inserts `observation` rows with `status = 'pending'`. A reconciler worker drains a site's pending rows in batches while it holds the **per-site advisory lock** `pg_advisory_xact_lock(hashtextextended('identity-site|<site_id>', 0))`. It selects `WHERE site_id = $1 AND status = 'pending' ORDER BY received_at, observation_id`, and each processed row becomes `status = 'reconciled'` in the same transaction as its decision. Workers for different sites run in parallel. A worker is woken by `NOTIFY` on ingest, with a periodic sweep as a fallback. **No job_run is enqueued per observation.** Only one worker holds a site at a time, so per-site decisions are deterministic and two observations sharing a serial cannot race (fixture S11).
 - Global-scope identifiers (K1, K2) are additionally locked with `pg_advisory_xact_lock(hashtextextended('<kind>|<ns>|<value>', 0))`, taken in ascending key order to avoid deadlocks, because two sites can see the same serial at once (fixture S15).
-- Operator operations (merge, split, undo, accept) take the same site partition lock, so they never interleave with automatic decisions for that site.
+- Operator operations (merge, split, undo, accept) take the same per-site advisory lock, so they never interleave with automatic decisions for that site.
 - Each decision, together with its identifier upserts, candidates and audit, commits in **one transaction**. A crash before commit leaves the observation unreconciled and it is retried.
 
 #### 3.11.3 Ordering
-- Within a site partition, the queue is drained in `received_at` order, batched by job run. Decisions therefore depend on arrival order only when two observations disagree on identity, and that is exactly when a candidate is opened for a human.
+- Within a site, pending observations are drained in `received_at` order (ties broken by `observation_id`). Decisions therefore depend on arrival order only when two observations disagree on identity, and that is exactly when a candidate is opened for a human.
 - **Time-based fields always use `observed_at`, never arrival.** Identifier `first_seen`/`last_seen` are monotonic (`least`/`greatest`). Attributes are last-writer-wins by `observed_at`. Assignments open and close at `observed_at`. A late, buffered observation (remote collector offline) can add evidence but cannot overwrite newer state (fixture S12).
 - The REPLACE_GRACE check uses `observed_at`.
-- Clock skew: an `observed_at` more than 5 min in the future relative to `received_at` is clamped to `received_at` and flagged `clock_skew`.
+- Clock skew: if `observed_at > received_at + 5 min`, `observed_at` is clamped to `received_at` and the row is flagged `clock_skew`. An observation is **never dropped** for skew alone.
 
 #### 3.11.4 Determinism and re-scoring
 `score()` is pure. With the same identity state and observation, the reconciler gives the same decision. Changing constants or `ALGORITHM_VERSION` never rewrites past decisions. An Admin-triggered **re-score job** evaluates current device pairs under the new rules and can only *open candidates*; it never merges.
@@ -346,14 +352,18 @@ Rules:
 
 | Id | Assumption | Owner spec | If wrong |
 |---|---|---|---|
-| A-1 | Device has a lifecycle state including `stub`, `discovered`, `managed`, `retired`, `merged`, plus `merged_into` and `replaced_by` references. | SPEC-001 | Map states. `merged` alias semantics are required. |
-| A-2 | A stack or virtual chassis is one Device with child member rows (index, role, serial, present). | SPEC-001 | If members are separate Devices, G1 must use a "stack group" key. Fixture S04 expectations change. |
-| A-3 | AddressAssignment links an IP to an Interface or an Endpoint, with `valid_from`/`valid_to` and provenance (QA-004). | SPEC-001 | Assignments for endpoints need their own table. |
-| A-4 | The API exposes merged devices as redirects to the survivor. | OpenAPI v0 (M0.5-07) | Clients must resolve aliases themselves. |
-| A-5 | Observations are authenticated per collector, and `site_id` is bound to the collector's enrolment. | SPEC-004 / ADR-012 | Third-party spoofing analysis (§5) weakens. |
-| A-6 | VRF is modelled (at least a name per address). | SPEC-001 | Use vrf = `global` everywhere in v1. |
-| A-7 | Plugins emit typed identifiers (§4.3) and do not decide identity themselves. | SPEC-003 | The plugin host maps vendor fields to kinds. |
-| A-8 | Observation and endpoint-sighting tables are partitioned by time, with 90-day sighting retention (PRD §4). | SPEC-001 | Fast-path performance targets need re-checking. |
+Status after the cross-review of SPEC-001…004 (canonical decisions C1–C16):
+
+| Id | Assumption | Owner spec | Status |
+|---|---|---|---|
+| A-1 | Device lifecycle includes `stub`, `discovered`, `managed`, `retired`, `merged`, with `merged_into_id` and `replaced_by_id`. | SPEC-001 | **Resolved** (C2): SPEC-001 adds `stub`, `merged` and `replaced_by_id`. |
+| A-2 | A stack or virtual chassis is one Device; members (index, role, serial, present) are child rows. | SPEC-001 | **Resolved**: members are `device_component` rows; member serials are `serial` identifiers with `component = stack_member`. |
+| A-3 | AddressAssignment links an IP to an Interface **or** an Endpoint, with `valid_from`/`valid_to` and provenance (QA-004). | SPEC-001 | **Resolved** (C16): `address_assignment` has nullable `interface_id` and `endpoint_id`, with a CHECK that exactly one is set. |
+| A-4 | The API exposes merged devices as redirects to the survivor. | OpenAPI v0 (M0.5-07) | Open: to be settled in OpenAPI v0. |
+| A-5 | Observations are authenticated per collector, and `site_id` is bound to the collector's enrolment. | SPEC-004 / ADR-012 | Open, expected in SPEC-004. If it is wrong, the spoofing analysis in §5 is weaker. |
+| A-6 | VRF is modelled on addresses. | SPEC-001 | **Resolved** (C13): VRF is modelled; the default value is `'global'`. |
+| A-7 | Plugins emit typed identifiers in the canonical shape (§3.2, §4.3), with `subject` and `party`, and do not decide identity. | SPEC-003 | **Resolved** (C1, C4). |
+| A-8 | Observation and endpoint-sighting tables are time-partitioned, with 90-day sighting retention (PRD §4). | SPEC-001 | **Resolved**: sightings are kept 90 days. Observation granularity and IDs follow C3 (§3.11.1). |
 
 ### 3.13 Interaction with topology confidence (QA-006)
 
@@ -380,11 +390,13 @@ Rules:
 
 These are **logical** contracts. The exact DDL comes from SPEC-001, and the OpenAPI from M0.5-07.
 
-### 4.1 Tables (proposed for SPEC-001)
-- `device_identifier` (§3.3). Unique partial index on `(scope_key, kind, namespace, value) WHERE status='active' AND kind IN (K1..K4)`, where `scope_key = 'global'` or `site_id`. B-tree index on `(site_id, kind, value)` for lookups.
-- `identity_decision` (PK `observation_id`; `site_id`, `outcome` enum `ATTACHED|CREATED|NEW_WITH_CANDIDATE|STUB_UPSERTED|ENDPOINT|ADDRESS_ONLY|IGNORED`, `entity_type`, `entity_id`, `breakdown jsonb`, `algorithm_version`, `decided_at`). Time-partitioned monthly.
+### 4.1 Tables (canonical, C2; DDL in SPEC-001)
+- `observation` (owned by SPEC-001): one row per (call, subject device, body type) (C3), with `status` including `pending` → `reconciled` (C9). The reconciler reads only rows with `status = 'pending'`.
+- `device`: lifecycle includes `stub` and `merged`; columns `merged_into_id` and `replaced_by_id`.
+- `device_identifier` (§3.3). There is no strength column; weights live in code. Unique partial index on `(scope_key, kind, namespace, value) WHERE status='active' AND kind IN (K1..K4)`, where `scope_key = 'global'` or `site_id`. B-tree index on `(site_id, kind, value)` for lookups.
+- `identity_decision` (PK `observation_id`; `site_id`, `outcome` enum `ATTACHED|CREATED|NEW_WITH_CANDIDATE|STUB_UPSERTED|ENDPOINT|ADDRESS_ONLY|IGNORED`, `entity_type`, `entity_id`, `breakdown jsonb`, `algorithm_version`, `decided_at`). Time-partitioned monthly, 90-day retention (C15).
 - `identity_candidate` (§3.6.1). Unique partial index on `(least(a,b), greatest(a,b), type) WHERE status='open'`.
-- `identity_operation` (`id`, `op` enum `merge|split|replace|relocate|absorb_stub|promote|demote|undo`, `devices uuid[]`, `delta jsonb`, `reverts uuid null`, `actor`, `created_at`).
+- `identity_operation` (`id`, `op` enum `merge|split|replace|relocate|absorb_stub|promote|demote|undo`, `devices uuid[]`, `delta jsonb`, `reverts uuid null`, `actor`, `created_at`). 13-month retention (C15).
 - `identity_constraint` (`kind = do_not_merge`, `a`, `b`, `created_by`, `reason`).
 - `identifier_blocklist` (`site_id null`, `kind`, `pattern`, `source builtin|operator`).
 - `identifier_ambiguity` (`scope_key`, `kind`, `value`, `evidence jsonb`, `since`, `cleared_by`).
@@ -400,20 +412,26 @@ These are **logical** contracts. The exact DDL comes from SPEC-001, and the Open
 - `PATCH /api/v1/identity/identifiers/{id}` (pin/unpin, mark ambiguous or clear; Admin)
 - SSE events: `identity.candidate.opened`, `identity.device.merged`, … (ADR-007)
 
-### 4.3 Plugin output (proposed for SPEC-003)
-Plugins return, per device or client, a list of `Identifier { kind, namespace, value, subtype?, source_ref? }`, where `kind ∈ {serial, vendor_api_id, base_mac, interface_mac, lldp_chassis_id, snmp_engine_id, sys_name, sys_object_id, mgmt_ip, endpoint_mac}`, plus `party ∈ {first, delegated, third}` (a controller reporting the APs it manages is **delegated**; a plugin polling the AP itself is **first**; a controller's client list is **third**). Each identifier kind may be marked `complete` when the plugin reports the full set (§3.5.5). `vendor_api_id.namespace` must include the controller instance ID. `serial` must state `component ∈ {chassis, stack_member, module}`, and `module` serials are ignored for identity. Plugins **must not** decide identity or send device IDs of the core.
+### 4.3 Plugin and collector output (canonical, C1/C4/C5; proto in SPEC-003)
+- **Identifier:** `Identifier { kind, value, namespace?, subtype?, party, component? }`, with the exact kind names from §3.2: `serial`, `vendor_api_id`, `lldp_chassis_id`, `base_mac`, `interface_mac`, `snmp_engine_id`, `sys_object_id`, `sys_name`, `mgmt_ip`, `endpoint_mac`. `namespace` is required for `vendor_api_id` (`<plugin_id>/<controller_instance_id>/<id_type>`). `subtype` is required for `lldp_chassis_id`. `component ∈ {chassis, stack_member, module}` is required for `serial`, and `module` serials are ignored for identity. A plugin may mark a kind `complete` when it reports the full set (§3.5.5).
+- **Party:** `party ∈ {first, delegated, third}` on the wire (`operator` is set only by the core). A plugin polling a device itself sends `first`. A controller describing a device it manages sends `delegated` and puts that device's identifiers in `Observation.subject`, which may differ from the call target. A controller's client list is `third`.
+- **Clients:** client lists arrive as `ClientSighting` bodies (mac, ip, hostname hint, attached AP/switch/port/SSID ref) under capability `clients.read`. They feed the endpoint fast path (§3.9) exactly like ARP/FDB sightings.
+- **Capabilities used by identity:** `inventory.read`, `interfaces.read`, `neighbors.read`, `fdb.read`, `arp.read`, `clients.read`. There are no write capabilities before M6.
+- **Built-in SNMP** (built in for M2; plugins arrive in M4, C6 owner-pending) emits the same `Identifier` shape. The reconciler does not care whether a plugin or the built-in collector produced an observation.
+- Plugins **must not** decide identity or send core device IDs. `observation_id` is assigned by the collector process, not the plugin (§3.11.1).
 
 > Note: K2 from a controller counts as G1 evidence because the controller is authoritative for its own IDs. Delegated data never overwrites attributes held from a direct first-party poll (fixture S10).
 
 ## 5. Security and safety
 
 - **Read-only guarantee:** reconciliation reads stored observations and writes only OpenNetManager's own database. It sends nothing to managed devices.
-- **Authorization (ADR-008):** `identity.review` (accept or reject candidates, split, undo, promote, demote) for the Admin and Operator roles; `identity.admin` (blocklist, ambiguity override, re-score job, constants override) for Admin only; Viewer gets read-only access to identity data **[assumed mapping]**.
+- **Authorization (ADR-008). Proposed default, owner to confirm at G1:** `identity.review` (accept or reject candidates; manual promote) for the Operator and Admin roles. `identity.admin` for Admin only: split, undo (including demote), pin/unpin, ambiguity changes, blocklist, the re-score job and the constants override. Viewer gets read-only access to identity data.
+- **Strong-identifier change on a known address (SEC-039, C14):** when an observation polled via an address that is an active `mgmt_ip` of device D returns a strong identifier (K1/K2) that **vetoes** D, the reconciler raises the security event `identity.strong_id_changed` with the address, D and the new strong IDs. It fires before any decision. It is not raised for addresses already marked `shared` (VRRP/HA VIPs, §3.5.5), so a VIP alerts once, on its first flap. Legitimate causes include RMA, IP reuse and VIP failover; malicious causes include an impostor device taking over a management IP. Fixtures S03, S03c, S05 and S05c.
 - **Spoofing:** an attacker on an access port can send forged LLDP/CDP or ARP. Mitigations: third-party data never overwrites first-party attributes and never triggers device merges; stub absorption requires an exact MAC/strong-ID match **with a first-party device**; MAC family conflict penalties apply; a spoofed chassis ID that collides with a first-party device's MAC only attaches link evidence (it is flagged for topology through identity confidence and multi-port detection). This is reported to the threat model (SPEC-004) as threat "identity poisoning via L2 adverts".
 - **Plugin isolation:** K2 namespaces stop one plugin from claiming another plugin's or controller's devices.
 - **Audit:** §3.8. Every operator identity action is in AuditRecord with actor and reason.
 - **Privacy:** endpoint MACs and DHCP hostnames are personal data in some jurisdictions. Retention follows PRD §4 (90 days for sightings). Randomised MACs are not correlated.
-- **Resource safety:** `MAX_CANDIDATES` and per-site partitioning bound the work done for one observation. A malicious flood of distinct MACs is bounded by the sighting ingest rate limits (SPEC-004).
+- **Resource safety:** `MAX_CANDIDATES` and per-site serialisation bound the work done for one observation. A malicious flood of distinct MACs is bounded by the sighting ingest rate limits (SPEC-004).
 
 ## 6. Non-functional requirements
 
@@ -459,7 +477,7 @@ Plugins return, per device or client, a list of `Identifier { kind, namespace, v
 | ID-01 | Identifier normalisation, validation and built-in blocklist | `internal/identity/normalize/**` | SPEC-002 approved |
 | ID-02 | Identity tables migration | `migrations/*identity*` | SPEC-001 merged |
 | ID-03 | Pure `score()` + decision function + fixture YAML files + fixture runner | `internal/identity/score/**`, `docs/specs/fixtures/identity/*.yaml`, `internal/identity/fixtures_test/**` | ID-01 |
-| ID-04 | Reconciler service: site partitions, global locks, idempotency, attach/create, stubs | `internal/identity/reconciler/**` | ID-02, ID-03 |
+| ID-04 | Reconciler service: pending-row drain under per-site lock, global locks, idempotency, attach/create, stubs | `internal/identity/reconciler/**` | ID-02, ID-03 |
 | ID-05 | Endpoint fast path, proxy-ARP detection, promotion and demotion | `internal/identity/endpoint/**` | ID-02, ID-04 |
 | ID-06 | Candidates, merge, split, replace, relocate, undo + audit | `internal/identity/ops/**` | ID-04 |
 | ID-07 | API handlers + review UI queue | `api/handlers/identity/**`, `web/src/features/identity/**` | ID-06, OpenAPI v0 |
@@ -474,12 +492,13 @@ Plugins return, per device or client, a list of `Identifier { kind, namespace, v
 - R3 Review fatigue: too many candidates on messy networks. Mitigation: the candidate-count metric and bulk accept/reject by rule (later).
 - R4 Undo complexity grows with every module that references devices. Mitigation: a single re-pointing registry that each module registers with (ID-06), plus round-trip tests.
 
-**Open questions for the owner**
+**Settled by the cross-review (C1–C16, no longer open):** the stack model (one Device plus `device_component` members, A-2), the identity tables and kind names (C1, C2), retention (`identity_decision` 90 days, `identity_operation` 13 months; C15), observation IDs and per-site draining (C3, C9), and the `'global'` VRF default (C13).
+
+**Open questions — owner to confirm at G1**
 1. **Thresholds** `T_ATTACH = 80`, `T_REVIEW = 40`, `MARGIN = 20`: accept as v1 defaults (installation config override, not in the UI)?
-2. **Never auto-merge** two first-party devices, even with two agreeing strong IDs? This spec says *never* in v1 (strict reading of ADR-013). The alternative is an opt-in auto-accept above 200.
+2. **Proposed default, owner to confirm (C):** **never auto-merge** two first-party devices in v1, even when two strong IDs agree (strict reading of ADR-013). The alternative is an opt-in auto-accept above a score of 200, later.
 3. **Stub absorption and endpoint promotion are automatic** (audited, undoable), on the grounds that they are not "merges of two devices". Agree?
 4. **Cross-site matches** produce a RELOCATE candidate rather than an automatic move. Agree?
-5. **Stack model:** one Device with members (A-2). This needs SPEC-001 alignment.
-6. **Roles:** may the Operator role accept merges, or only Admin?
-7. **Randomised MACs:** keep "never correlate" (privacy-first), or allow DHCP client-id correlation as an opt-in?
-8. **Retention** of `identity_decision`: 13 months, or shorter (high volume)?
+5. **Proposed default, owner to confirm (B):** Operator and Admin may accept or reject identity candidates; split, undo, pin and ambiguity changes are Admin-only (§5).
+6. **Randomised MACs:** keep "never correlate" (privacy first), or allow DHCP client-id correlation as an opt-in?
+7. **Proposed default, owner to confirm (C6):** SNMP stays built in for M2; plugins arrive in M4 in a separate container. The reconciler is unaffected either way (§4.3).

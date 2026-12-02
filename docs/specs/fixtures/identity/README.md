@@ -32,18 +32,20 @@ given:                      # identity state before the scenario (devices, endpo
 when:                       # observations, delivered in list order unless `order: any`
   order: listed | any       # any = runner also checks every permutation
   observations:
-    - id: O1
+    - id: O1                # stands for the UUIDv7 observation_id the collector assigns at ingest (C3)
       class: DeviceObservation | NeighborObservation | EndpointSighting | ReachabilityObservation
-      party: first | delegated | third
+      party: first | delegated | third   # `operator` is set only by the core (pins, manual promotion)
       site: A
       collector: col-a
       job: j1
       observed_at: t0
-      received_at: t0+1s    # defaults to observed_at+1s
+      received_at: t0+1s    # defaults to observed_at+1s; observed_at > received_at+5m is clamped and flagged clock_skew, never dropped
       source: snmp | lldp | cdp | arp | fdb | dhcp | icmp | plugin:<id>
       target: 10.0.0.1
-      identifiers:
-        serial: [SYN-R1]                  # set-valued kinds use lists
+      subject: {...}        # delegated only: identifiers of the device described, if it differs from the target (C4)
+      identifiers:          # kind names exactly as SPEC-002 §3.2 / C1; K7/K8 fingerprints are derived, never listed
+        serial: [SYN-R1]                  # set-valued kinds use lists; component defaults to chassis
+                                          # long form: {values: [...], component: chassis|stack_member|module, complete: bool}
         base_mac: m:01
         interface_mac: {values: [m:01, m:02], complete: true}
         snmp_engine_id: "80007ee804:syn-r1"
@@ -218,7 +220,8 @@ then:
   operator_actions: [{accept: REPLACE}]
   after_accept:
     D2: {display_name: "Floor 2 access", tags: [floor2], replaces: D1}
-    D1: {state: retired, replaced_by: D2}
+    D1: {state: retired, replaced_by_id: D2}
+  events: [identity.strong_id_changed {address: 10.0.2.10, previous: D1, observed_serial: SYN-SW2-B}]   # SEC-039, before the decision
   audit: [identity.candidate.opened, identity.candidate.accepted, identity.device.replaced]
 ```
 
@@ -226,7 +229,7 @@ then:
 → `ATTACHED D1`, score 120 (G1 100, G2 −30 because base MACs differ and no MAC matches, G4 35, G5 15). The identifiers `m:30–m:33` become `retired`, and `m:44–m:47` are added. Audit: `identity.identifier.retired` ×5 (base + 4 interface MACs), `identity.identifier.added` ×5.
 
 **Variant S03c: old device still alive.** Same as S03, but D1's `last_first_party_seen` is `t0-1h` (two switches named `sw-floor2`, and the IP was moved).
-→ `CREATED D2`, no REPLACE candidate. 10.0.2.10 is marked `shared` (`identity.address.shared`), because the device holding it was alive within REPLACE_GRACE.
+→ `CREATED D2`, no REPLACE candidate. `identity.strong_id_changed` is raised (10.0.2.10 was not yet shared). 10.0.2.10 is then marked `shared` (`identity.address.shared`), because the device holding it was alive within REPLACE_GRACE.
 
 ---
 
@@ -240,7 +243,7 @@ when:
   - id: O1   # full stack poll
     class: DeviceObservation; party: first; site: A; job: j1; observed_at: t0; target: 10.0.3.5
     identifiers:
-      serial: {values: [SYN-STK-1, SYN-STK-2, SYN-STK-3], complete: true}   # members 1(master),2,3
+      serial: {values: [SYN-STK-1, SYN-STK-2, SYN-STK-3], component: stack_member, complete: true}   # members 1(master),2,3 → device_component rows
       base_mac: m:50; lldp_chassis_id: {subtype: 4, value: m:50}
       interface_mac: {values: [m:50, m:51, m:52], complete: true}
       sys_object_id: .1.3.6.1.4.1.32473.1.3; sys_name: stk-core; mgmt_ip: 10.0.3.5
@@ -305,12 +308,15 @@ then:
     10.0.4.1: {status: shared, role: virtual, holders: [R1, R2], k10_weight: 0}   # address flap: R1 alive within REPLACE_GRACE
   endpoints: []        # no endpoint for the virtual MAC or for router MACs
   candidates: []
-  events: [identity.address.shared]
+  events:
+    - identity.strong_id_changed {address: 10.0.4.1, previous: R1, observed_serial: SYN-RB}   # O3, first flap only (VIP not yet shared)
+    - identity.address.shared                                                                # O3, after the decision
+  notes: A later failover back to R1 raises no further strong_id_changed, because 10.0.4.1 is now shared.
 ```
 
 **Variant S05b: HSRP.** As S05, with the virtual MAC `00:00:0c:07:ac:0a`. Same expectations.
 
-**Variant S05c: HA firewall pair with the same hostname.** Both members report `sys_name: fw-cluster` and the same sysObjectID, with serials SYN-FWA and SYN-FWB, both alive and polled via cluster IP 10.0.4.254, whose first-party responder alternates. The second responder: R(FWA) is vetoed, pre_veto 35 + 15 = 50 ≥ T_REVIEW, **but** FWA was seen within REPLACE_GRACE → no REPLACE candidate; `markSharedAddress(10.0.4.254)`. Result: 2 devices, 0 candidates, 10.0.4.254 shared.
+**Variant S05c: HA firewall pair with the same hostname.** Both members report `sys_name: fw-cluster` and the same sysObjectID, with serials SYN-FWA and SYN-FWB, both alive and polled via cluster IP 10.0.4.254, whose first-party responder alternates. The second responder: R(FWA) is vetoed, pre_veto 35 + 15 = 50 ≥ T_REVIEW, **but** FWA was seen within REPLACE_GRACE → no REPLACE candidate; `markSharedAddress(10.0.4.254)`. Result: 2 devices, 0 candidates, 10.0.4.254 shared, and one `identity.strong_id_changed` event (first flap only).
 
 ---
 
@@ -365,6 +371,9 @@ then:
   candidates: []
   notes: E70 and E71 shared an IP over time; they are never merged (endpoints are never auto-merged).
 ```
+
+**S07c: controller client list.** The same laptop is also reported by plugin `syn-ctrl` as a `ClientSighting` (capability `clients.read`): `{mac: m:70, ip: 10.0.6.77, hostname_hint: lt-0042, attached: {ap: ap-7 (given device at site A), ssid: corp}}`, with `party: third`, at t0+1d+5m.
+→ It takes the same fast path as ARP: it refreshes E70's assignment of 10.0.6.77 and sets E70's location to the AP/SSID. No new endpoint, and no effect on any Device.
 
 **S07b: randomised MAC.** Day 1: `{ip: 10.0.6.60, mac: da:00:00:00:00:01, dhcp_hostname: phone-x}`. Day 2: `{ip: 10.0.6.60, mac: da:00:00:00:00:02, dhcp_hostname: phone-x}`.
 → two Endpoints, both `randomised: true` with identity_confidence 0.3. No candidate or correlation. The UI may show the hint "same DHCP hostname".
@@ -447,9 +456,9 @@ Plugin `syn-ctrl` (controller instance `ctl-01`) manages AP `ap-7`.
 
 ```yaml
 when:
-  - id: O1   # controller inventory (delegated)
-    class: DeviceObservation; party: delegated; source: plugin:syn-ctrl; site: A; observed_at: t0
-    identifiers: {vendor_api_id: {namespace: syn-ctrl/ctl-01/device_id, value: ap-7f3a},
+  - id: O1   # controller inventory (delegated): call target = controller, subject = the AP (C4)
+    class: DeviceObservation; party: delegated; source: plugin:syn-ctrl; site: A; observed_at: t0; target: 10.0.10.2 (controller)
+    subject/identifiers: {vendor_api_id: {namespace: syn-ctrl/ctl-01/device_id, value: ap-7f3a},
                   serial: {values: [SYN-AP7], component: chassis}, base_mac: m:a0, sys_name: ap-7, mgmt_ip: 10.0.10.7}
     attributes: {firmware: 6.5.1}
   - id: O2   # direct SNMP poll
@@ -541,7 +550,7 @@ when:
     identifiers: {serial: [SYN-EDGE1], base_mac: m:c0, interface_mac: {values: [m:c0, m:c1], complete: true},
                   sys_object_id: .1.3.6.1.4.1.32473.1.5, sys_name: edge-1, mgmt_ip: 10.0.12.1}
   - operator: {action: accept, candidate: C1, survivor: D1, actor: op-alice, reason: "same box, new creds"}
-  - operator: {action: undo, operation: M1, actor: op-alice, never_again: true}
+  - operator: {action: undo, operation: M1, actor: admin-carol, never_again: true}   # undo is Admin-only (proposed default B)
   - id: O3   # next poll, like O2
     ...as O2 with observed_at: t0+2d
 then:
@@ -553,9 +562,10 @@ then:
   operations: [{id: M1, op: merge, survivor: D1, absorbed: D2}, {id: U1, op: undo, reverts: M1}]
   after_undo: {state_equals: state_before_M1, constraints: [do_not_merge(D1, D2)]}
   audit: [identity.candidate.opened, identity.candidate.accepted, identity.device.merged, identity.operation.undone]
+  authz: an undo attempted by op-alice (Operator role) → 403; the Operator may accept/reject only.
 ```
 
-**Variant S13b: blocked undo.** After M1, the operator splits D1 (operation S1). An attempt to undo M1 → `409` with `blocking: [S1]`. Undo S1 first, then M1 → success.
+**Variant S13b: blocked undo.** After M1, an Admin splits D1 (operation S1). An attempt to undo M1 → `409` with `blocking: [S1]`. Undo S1 first, then M1 → success.
 
 ---
 
@@ -570,7 +580,7 @@ when:
                    sys_object_id: .1.3.6.1.4.1.32473.1.6, sys_name: lab-x, mgmt_ip: 10.0.13.1}}
   - {id: O2, ..., observed_at: t0+5s, target: 10.0.13.2, identifiers: {...same MACs..., sys_name: lab-y, mgmt_ip: 10.0.13.2}}
   - (jobs j2, j3 repeat O1 and O2)
-  - operator: {action: split, device: D1, move_to_new: [mgmt_ip 10.0.13.2, sys_name lab-y], mark_ambiguous: [m:d0], actor: op-bob}
+  - operator: {action: split, device: D1, move_to_new: [mgmt_ip 10.0.13.2, sys_name lab-y], mark_ambiguous: [m:d0], actor: admin-bob}   # split is Admin-only
   - {id: O7, ...as O2, job: j4}
   - {id: O8, ...as O1, job: j4}
 then:
@@ -644,7 +654,7 @@ then:
   audit: [endpoint.promoted (×2)]
 ```
 
-**Variant S16c: demote.** An operator promotes endpoint E3 (`m:f2`) by mistake and demotes it before any poll. → E3 is `active` again with its sightings and assignments restored; the created device is `retired`; audit `endpoint.promoted`, `endpoint.demoted`. Demoting E1 (automatically promoted, with first-party evidence for `m:f0`) is **refused** (`409`), because it would be re-promoted at the next poll. The operator uses split instead.
+**Variant S16c: demote.** An operator promotes endpoint E3 (`m:f2`) by mistake, and an Admin demotes it before any poll (demote is an undo, so it is Admin-only). → E3 is `active` again with its sightings and assignments restored; the created device is `retired`; audit `endpoint.promoted`, `endpoint.demoted`. Demoting E1 (automatically promoted, with first-party evidence for `m:f0`) is **refused** (`409`), because it would be re-promoted at the next poll. The operator uses split instead.
 
 ---
 
@@ -686,3 +696,6 @@ then:
 | Merge, split, undo, constraints | S13, S14, S04c |
 | Delegated party and attribute precedence | S10 |
 | Site scoping | S09, S15 |
+| `identity.strong_id_changed` (SEC-039), suppressed on shared addresses | S03, S03c, S05, S05c |
+| `ClientSighting` (clients.read) through the endpoint fast path | S07c |
+| Role split: Operator accepts or rejects; Admin splits and undoes (proposed default B) | S13, S14, S16c |
