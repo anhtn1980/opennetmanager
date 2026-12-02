@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Shared types for the OpenNetManager plugin protocol (onm.plugin.v1).
+// Status: DRAFT (SPEC-003, protocol minor 0). See docs/specs/SPEC-003-plugin-protocol-v0.md.
+
+syntax = "proto3";
+
+package onm.plugin.v1;
+
+import "google/protobuf/duration.proto";
+import "onm/plugin/v1/options.proto";
+
+option go_package = "github.com/anhtn1980/opennetmanager/gen/go/onm/plugin/v1;pluginv1";
+
+// ---------------------------------------------------------------------------
+// Versioning
+// ---------------------------------------------------------------------------
+
+// Protocol version. The major version is fixed by the proto package name
+// (onm.plugin.v1 => major 1). The minor version increases with every additive
+// change. Peers negotiate the effective minor as min(core_minor, plugin_minor).
+message ProtocolVersion {
+  uint32 major = 1;
+  uint32 minor = 2;
+}
+
+// ---------------------------------------------------------------------------
+// Capabilities
+// ---------------------------------------------------------------------------
+
+// A capability is a separately permissioned unit of work. Manifest strings map
+// 1:1 to these values (for example "inventory.read" <-> CAPABILITY_INVENTORY_READ).
+//
+// Write capabilities ("*.write", for example "config.write") are NOT defined
+// in this enum. Numbers 100-199 are reserved for them. Until milestone M6
+// (owner G2 decision) the core rejects any plugin that declares a "*.write"
+// capability in its manifest or handshake, and never sends a write request.
+enum Capability {
+  CAPABILITY_UNSPECIFIED = 0;
+  CAPABILITY_INVENTORY_READ = 1;   // "inventory.read": device facts, modules, VLANs
+  CAPABILITY_INTERFACES_READ = 2;  // "interfaces.read": interfaces, addresses
+  CAPABILITY_NEIGHBORS_READ = 3;   // "neighbors.read": LLDP/CDP neighbours
+  CAPABILITY_FDB_READ = 4;         // "fdb.read": bridge forwarding table
+  CAPABILITY_ARP_READ = 5;         // "arp.read": ARP / IPv6 ND cache
+  CAPABILITY_METRICS_READ = 6;     // "metrics.read": counters and gauges
+  CAPABILITY_CONFIG_READ = 7;      // "config.read": configuration snapshot (ADR-011)
+  CAPABILITY_CLIENTS_READ = 8;     // "clients.read": endpoints seen by a controller (M4)
+
+  // 9-99: future read capabilities (additive, minor version bump).
+  // 100-199: reserved for write capabilities (M6+, G2 decision required).
+  reserved 100 to 199;
+}
+
+// ---------------------------------------------------------------------------
+// Targets
+// ---------------------------------------------------------------------------
+
+// The device a call is about. The core always resolves the target; plugins
+// never pick targets themselves and MUST NOT contact any address that is not
+// in the request (scope allow-list is enforced by the core, see SPEC-004).
+message Target {
+  // Management address as an IP literal (IPv4 dotted quad or IPv6 RFC 5952).
+  // Host names are resolved by the core, never by the plugin.
+  string address = 1;
+
+  // Optional port override. 0 means the protocol default.
+  uint32 port = 2;
+
+  // Opaque core identifier of the device when already known (UUID string,
+  // SPEC-001). Empty during discovery. Informational for logs only: plugins
+  // MUST NOT echo it into observations (identity is decided by the core from
+  // Identifier evidence, SPEC-002).
+  string device_id = 3;
+
+  // Hints from earlier observations. Informational only.
+  DeviceHint hint = 4;
+}
+
+// Vendor/model/firmware hint. Used by Probe responses and Target hints.
+message DeviceHint {
+  string vendor = 1;
+  string model = 2;
+  string firmware_version = 3;
+  string sys_object_id = 4;  // SNMP sysObjectID, dotted notation without leading dot
+}
+
+// Reference to an interface on the observed device. At least one field must be
+// set. if_index is preferred when the device exposes it.
+message InterfaceRef {
+  uint32 if_index = 1;
+  string name = 2;  // ifName or vendor-native name, e.g. "GigabitEthernet1/0/1"
+}
+
+// ---------------------------------------------------------------------------
+// Credentials (delivered per call, never stored at rest by the plugin)
+// ---------------------------------------------------------------------------
+
+// A credential is resolved by the core from its vault (ADR-008) for a single
+// call and sent inside that call's request. Plugins MUST keep it in memory only
+// for the duration of the call, MUST NOT log it and MUST NOT write it to disk.
+message Credential {
+  // Opaque, non-secret reference (credential profile ID) that is safe to log.
+  string credential_ref = 1;
+
+  oneof kind {
+    SnmpV2cCredential snmp_v2c = 10;
+    SnmpV3Credential snmp_v3 = 11;
+    SshPasswordCredential ssh_password = 12;
+    SshKeyCredential ssh_key = 13;
+    ApiTokenCredential api_token = 14;
+    HttpBasicCredential http_basic = 15;
+  }
+}
+
+message SnmpV2cCredential {
+  string community = 1 [(sensitive) = true];
+}
+
+message SnmpV3Credential {
+  enum SecurityLevel {
+    SECURITY_LEVEL_UNSPECIFIED = 0;
+    SECURITY_LEVEL_NO_AUTH_NO_PRIV = 1;
+    SECURITY_LEVEL_AUTH_NO_PRIV = 2;
+    SECURITY_LEVEL_AUTH_PRIV = 3;
+  }
+  enum AuthProtocol {
+    AUTH_PROTOCOL_UNSPECIFIED = 0;
+    AUTH_PROTOCOL_MD5 = 1;  // legacy, discouraged
+    AUTH_PROTOCOL_SHA1 = 2;
+    AUTH_PROTOCOL_SHA224 = 3;
+    AUTH_PROTOCOL_SHA256 = 4;
+    AUTH_PROTOCOL_SHA384 = 5;
+    AUTH_PROTOCOL_SHA512 = 6;
+  }
+  enum PrivProtocol {
+    PRIV_PROTOCOL_UNSPECIFIED = 0;
+    PRIV_PROTOCOL_DES = 1;  // legacy, discouraged
+    PRIV_PROTOCOL_AES128 = 2;
+    PRIV_PROTOCOL_AES192 = 3;
+    PRIV_PROTOCOL_AES256 = 4;
+  }
+  string username = 1;
+  SecurityLevel security_level = 2;
+  AuthProtocol auth_protocol = 3;
+  string auth_passphrase = 4 [(sensitive) = true];
+  PrivProtocol priv_protocol = 5;
+  string priv_passphrase = 6 [(sensitive) = true];
+  string context_name = 7;
+}
+
+message SshPasswordCredential {
+  string username = 1;
+  string password = 2 [(sensitive) = true];
+  // Optional privileged-mode secret (for example Cisco "enable").
+  string enable_secret = 3 [(sensitive) = true];
+  // Expected host key fingerprint(s) ("SHA256:..."). Empty means the core has
+  // no pinned key; the plugin then reports the presented key in the response
+  // (trust-on-first-use is decided by the core, never by the plugin).
+  repeated string host_key_fingerprints = 4;
+}
+
+message SshKeyCredential {
+  string username = 1;
+  bytes private_key_pem = 2 [(sensitive) = true];
+  string passphrase = 3 [(sensitive) = true];
+  string enable_secret = 4 [(sensitive) = true];
+  repeated string host_key_fingerprints = 5;
+}
+
+message ApiTokenCredential {
+  string token = 1 [(sensitive) = true];
+  // Header name if not "Authorization: Bearer". Empty means bearer token.
+  string header_name = 2;
+  // Expected TLS certificate SHA-256 fingerprint(s) for self-signed devices.
+  repeated string tls_cert_fingerprints = 3;
+}
+
+message HttpBasicCredential {
+  string username = 1;
+  string password = 2 [(sensitive) = true];
+  repeated string tls_cert_fingerprints = 3;
+}
+
+// ---------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------
+
+// Plugin error codes. Fatal errors are returned as a gRPC status whose code is
+// mapped as listed in SPEC-003 section 3.9, with a serialized PluginError in
+// the binary trailer "onm-error-bin". Non-fatal (partial) errors are sent
+// inside the Collect stream as CollectIssue messages.
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_INTERNAL = 1;                // bug in the plugin
+  ERROR_CODE_INVALID_REQUEST = 2;         // malformed request from the core
+  ERROR_CODE_UNSUPPORTED_CAPABILITY = 3;  // capability not implemented by this plugin
+  ERROR_CODE_UNSUPPORTED_DEVICE = 4;      // device/model/firmware not supported
+  ERROR_CODE_TARGET_UNREACHABLE = 5;      // no route, refused, no SNMP response
+  ERROR_CODE_AUTH_FAILED = 6;             // credentials rejected by the device
+  ERROR_CODE_DEVICE_PERMISSION_DENIED = 7;// authenticated but not authorized (view, role)
+  ERROR_CODE_TIMEOUT = 8;                 // device too slow; plugin gave up before the deadline
+  ERROR_CODE_CANCELLED = 9;               // core cancelled the call
+  ERROR_CODE_RATE_LIMITED = 10;           // device or API throttled the plugin
+  ERROR_CODE_PARSE_ERROR = 11;            // unexpected device output
+  ERROR_CODE_RESOURCE_EXHAUSTED = 12;     // plugin-side limit (memory, concurrency)
+  ERROR_CODE_HOST_KEY_MISMATCH = 13;      // SSH host key / TLS cert differs from pinned value
+  ERROR_CODE_NOT_CONFIGURED = 14;         // Configure has not succeeded yet
+}
+
+message PluginError {
+  ErrorCode code = 1;
+  // Human-readable, English, safe to log and to show to an admin. MUST NOT
+  // contain secrets or full device output.
+  string message = 2;
+  // Whether the core may retry the same call later.
+  bool retryable = 3;
+  // Suggested minimum delay before a retry. Unset means the core's default.
+  google.protobuf.Duration retry_after = 4;
+  // Capability the error relates to, if any.
+  Capability capability = 5;
+  // Extra non-secret key/value context (for example "snmp_error": "noSuchName").
+  map<string, string> details = 6;
+}

@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// OpenNetManager plugin protocol, service definition (onm.plugin.v1).
+// Status: DRAFT (SPEC-003, protocol minor 0). See docs/specs/SPEC-003-plugin-protocol-v0.md.
+//
+// Roles: the plugin process is the gRPC SERVER; the core (onm-server or
+// onm-collector) is the gRPC CLIENT. Transport is a Unix domain socket
+// (Linux/macOS) or a named pipe (Windows) created by the plugin after the
+// launch handshake (SPEC-003 section 3.1). From M4 plugins run in the separate
+// onm-plugins container and the socket lives on a volume shared with the core
+// (SPEC-003 section 3.2). Every call carries the metadata header
+// "onm-session-token" (per-launch secret) and "onm-call-id".
+
+syntax = "proto3";
+
+package onm.plugin.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "onm/plugin/v1/common.proto";
+import "onm/plugin/v1/observation.proto";
+
+option go_package = "github.com/anhtn1980/opennetmanager/gen/go/onm/plugin/v1;pluginv1";
+
+service PluginService {
+  // First RPC after the transport is up. Negotiates the protocol minor
+  // version and confirms identity and capabilities against the manifest.
+  rpc Handshake(HandshakeRequest) returns (HandshakeResponse);
+
+  // Applies plugin-level, non-secret configuration (validated by the core
+  // against the manifest "config_schema"). Called after Handshake and on change.
+  rpc Configure(ConfigureRequest) returns (ConfigureResponse);
+
+  // Liveness/readiness. Called by the supervisor every 10 s (default).
+  rpc Health(HealthRequest) returns (HealthResponse);
+
+  // Checks whether this plugin can handle a target, with a match score.
+  // Used by discovery to route a device to the best plugin.
+  rpc Probe(ProbeRequest) returns (ProbeResponse);
+
+  // Collects data for one target and one or more read capabilities, and
+  // streams normalized observations back. The last message of a successful
+  // stream MUST be a CollectSummary.
+  rpc Collect(CollectRequest) returns (stream CollectResponse);
+
+  // Plugin self-telemetry (counters/gauges) re-exported by the core with a
+  // plugin_id label.
+  rpc GetTelemetry(GetTelemetryRequest) returns (GetTelemetryResponse);
+
+  // Requests a graceful stop. The plugin stops accepting calls, finishes or
+  // cancels in-flight calls within the grace period and exits with code 0.
+  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+}
+
+// ---------------------------------------------------------------------------
+// Handshake
+// ---------------------------------------------------------------------------
+
+message HandshakeRequest {
+  // Highest protocol version the core implements for major 1.
+  ProtocolVersion core_protocol = 1;
+  // Core build version (semver), informational.
+  string core_version = 2;
+  // Site/collector this plugin instance serves (ADR-012).
+  string site_id = 3;
+  string collector_id = 4;
+  // Capabilities the admin has enabled for this plugin (subset of the
+  // manifest). The plugin MUST refuse calls for any other capability.
+  repeated Capability granted_capabilities = 5;
+  // Optional feature flags the core supports (additive, minor-version scoped).
+  repeated string core_features = 6;
+}
+
+message HandshakeResponse {
+  // Highest protocol version the plugin implements for major 1.
+  ProtocolVersion plugin_protocol = 1;
+  // MUST equal the manifest "id" and "version"; mismatch => core kills the plugin.
+  string plugin_id = 2;
+  string plugin_version = 3;
+  // Capabilities implemented. MUST equal the manifest "capabilities".
+  repeated Capability capabilities = 4;
+  // Optional feature flags the plugin supports.
+  repeated string plugin_features = 5;
+  // Maximum concurrent Collect/Probe calls this instance accepts.
+  uint32 max_concurrent_calls = 6;
+  // SDK name and version, e.g. "onm-plugin-sdk-go/0.1.0". Informational.
+  string sdk = 7;
+}
+
+// ---------------------------------------------------------------------------
+// Configure
+// ---------------------------------------------------------------------------
+
+message ConfigureRequest {
+  // JSON object valid against the manifest "config_schema". Never contains
+  // secrets; secrets are delivered per call in Credential.
+  google.protobuf.Struct config = 1;
+  // Monotonic revision so the plugin can ignore stale updates.
+  uint64 revision = 2;
+}
+
+message ConfigureResponse {
+  // Empty on success. On failure the core keeps the plugin in state
+  // NOT_CONFIGURED and raises an event.
+  PluginError error = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Health
+// ---------------------------------------------------------------------------
+
+message HealthRequest {}
+
+message HealthResponse {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_SERVING = 1;      // ready for calls
+    STATUS_DEGRADED = 2;     // serving, but with a problem worth surfacing
+    STATUS_NOT_SERVING = 3;  // alive but cannot serve; the core stops routing calls
+  }
+  Status status = 1;
+  string message = 2;  // short, no secrets
+  uint32 in_flight_calls = 3;
+  google.protobuf.Duration uptime = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Probe
+// ---------------------------------------------------------------------------
+
+message ProbeRequest {
+  Target target = 1;
+  Credential credential = 2;
+  // Facts the core already has (e.g. sysObjectID from the generic SNMP pass).
+  DeviceHint known = 3;
+}
+
+message ProbeResponse {
+  bool supported = 1;
+  // 0..100. Generic plugins return low scores (e.g. 10), a vendor plugin
+  // that positively identified a tested model returns high scores (e.g. 90).
+  uint32 match_score = 2;
+  DeviceHint detected = 3;
+  // Capabilities this plugin can serve for this specific device.
+  repeated Capability capabilities = 4;
+  // Presented SSH host key / TLS certificate fingerprint, if any was seen.
+  string presented_key_fingerprint = 5;
+  // Set when supported = false because of an error (auth, unreachable...).
+  PluginError error = 6;
+}
+
+// ---------------------------------------------------------------------------
+// Collect
+// ---------------------------------------------------------------------------
+
+message CollectRequest {
+  // Correlation (ADR-004). Echoed into Provenance by the SDK.
+  string job_id = 1;
+  string run_id = 2;
+  string site_id = 3;
+  string collector_id = 4;
+
+  Target target = 5;
+  Credential credential = 6;
+
+  // One or more read capabilities. Each MUST be granted and implemented.
+  repeated Capability capabilities = 7;
+
+  CollectOptions options = 8;
+}
+
+message CollectOptions {
+  // metrics.read: canonical metric names to collect; empty = plugin default set.
+  repeated string metric_names = 1;
+  // metrics.read / interfaces.read: restrict to these interfaces; empty = all.
+  repeated InterfaceRef interfaces = 2;
+  // config.read: which configs to fetch ("running", "startup"); empty = "running".
+  // Over SSH, only commands in the manifest "permissions.ssh_command_allowlist"
+  // may be sent; the SDK SSH helper enforces this and refuses configuration mode.
+  repeated string config_kinds = 3;
+  // Upper bound on observations the core accepts for this call. The plugin
+  // SHOULD stop and report a RESOURCE_EXHAUSTED issue when it is reached.
+  uint32 max_observations = 4;
+  // Device-side politeness limits set by the core (rate limits, SPEC-004).
+  uint32 max_requests_per_second = 5;   // 0 = plugin default
+  uint32 max_device_sessions = 6;       // concurrent sessions to this device; 0 = 1
+  // Plugin-specific per-call options, valid against manifest "call_options_schema".
+  google.protobuf.Struct extra = 7;
+}
+
+message CollectResponse {
+  oneof payload {
+    ObservationBatch batch = 1;
+    CollectIssue issue = 2;
+    CollectProgress progress = 3;
+    CollectSummary summary = 4;
+  }
+}
+
+// Up to 1,000 observations and at most 1 MiB serialized per batch.
+message ObservationBatch {
+  repeated Observation observations = 1;
+}
+
+// A non-fatal problem: the call continues. Example: LLDP-MIB not supported
+// while interfaces were read fine.
+message CollectIssue {
+  PluginError error = 1;
+}
+
+message CollectProgress {
+  Capability capability = 1;
+  uint32 percent = 2;  // 0..100, best effort
+  string stage = 3;    // short label, e.g. "walking ifTable"
+}
+
+message CollectSummary {
+  message CapabilityResult {
+    enum Outcome {
+      OUTCOME_UNSPECIFIED = 0;
+      OUTCOME_COMPLETE = 1;
+      OUTCOME_PARTIAL = 2;
+      OUTCOME_FAILED = 3;
+      OUTCOME_NOT_SUPPORTED_BY_DEVICE = 4;
+    }
+    Capability capability = 1;
+    Outcome outcome = 2;
+    uint64 observation_count = 3;
+    PluginError error = 4;  // set when outcome != COMPLETE
+  }
+  repeated CapabilityResult results = 1;
+  uint64 total_observations = 2;
+  google.protobuf.Timestamp started_at = 3;
+  google.protobuf.Timestamp finished_at = 4;
+  // Device requests made (SNMP PDUs, SSH commands, HTTP requests), for rate auditing.
+  uint64 device_requests = 5;
+  // Presented SSH host key / TLS certificate fingerprint, if any.
+  string presented_key_fingerprint = 6;
+}
+
+// ---------------------------------------------------------------------------
+// Telemetry
+// ---------------------------------------------------------------------------
+
+message GetTelemetryRequest {}
+
+message GetTelemetryResponse {
+  repeated TelemetryMetric metrics = 1;
+}
+
+// Plugin self-metrics. Names MUST start with "onm_plugin_" or "x_"; the core
+// adds the labels plugin_id, plugin_version and collector_id. Max 200 series.
+message TelemetryMetric {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    TYPE_COUNTER = 1;
+    TYPE_GAUGE = 2;
+  }
+  string name = 1;
+  Type type = 2;
+  double value = 3;
+  string help = 4;
+  map<string, string> labels = 5;
+}
+
+// ---------------------------------------------------------------------------
+// Shutdown
+// ---------------------------------------------------------------------------
+
+message ShutdownRequest {
+  // Time the plugin has before the core terminates the process.
+  google.protobuf.Duration grace_period = 1;
+  string reason = 2;  // "disable", "upgrade", "core_shutdown", "restart"
+}
+
+message ShutdownResponse {}

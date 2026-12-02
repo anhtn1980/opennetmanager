@@ -1,0 +1,39 @@
+{
+  "$schema": "../plugin-manifest.schema.json",
+  "manifest_version": 1,
+  "id": "com.example.wifi-controller",
+  "name": "Example Wi-Fi controller",
+  "description": "Illustrative controller plugin (M4): one call targets the controller; managed APs/switches are reported as delegated subjects and clients as ClientSighting.",
+  "version": "0.3.0",
+  "publisher": { "name": "Example Networks (fictional)" },
+  "license": "Apache-2.0",
+  "protocol": { "major": 1, "min_minor": 0 },
+  "runtime": {
+    "type": "executable",
+    "executables": {
+      "linux-amd64": "bin/linux-amd64/onm-plugin-example-wifi",
+      "linux-arm64": "bin/linux-arm64/onm-plugin-example-wifi"
+    }
+  },
+  "capabilities": ["inventory.read", "interfaces.read", "neighbors.read", "clients.read", "metrics.read"],
+  "supported_devices": [
+    { "vendor": "Example", "models": ["EX-Controller"], "firmware": ">=8.0", "validation": "field_tested" }
+  ],
+  "permissions": {
+    "network": [ { "protocol": "https", "transport": "tcp", "default_port": 8443 } ],
+    "credential_kinds": ["api_token", "http_basic"]
+  },
+  "limits": {
+    "max_concurrent_calls": 2,
+    "max_memory_mb": 256,
+    "default_timeouts": { "inventory.read": 120, "clients.read": 60 }
+  },
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["controller_site"],
+    "properties": {
+      "controller_site": { "type": "string", "description": "Controller-side site name to read." }
+    }
+  }
+}

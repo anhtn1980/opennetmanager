@@ -1,0 +1,57 @@
+{
+  "$schema": "../plugin-manifest.schema.json",
+  "manifest_version": 1,
+  "id": "com.example.exos-switch",
+  "name": "Example OS switches (SSH config backup)",
+  "description": "Illustrative vendor plugin: inventory over SNMP, read-only config backup over SSH. 'Example OS' is a fictional vendor used in documentation and fixtures.",
+  "version": "1.0.0",
+  "publisher": {
+    "name": "Example Networks (fictional)",
+    "contact": "security@example.com"
+  },
+  "license": "Apache-2.0",
+  "protocol": { "major": 1, "min_minor": 0 },
+  "runtime": {
+    "type": "python",
+    "python": ">=3.11,<3.14",
+    "entry_module": "exos_plugin.main",
+    "vendor_dir": "lib"
+  },
+  "capabilities": ["inventory.read", "config.read"],
+  "supported_devices": [
+    {
+      "vendor": "Example",
+      "models": ["EX-24", "EX-48*"],
+      "firmware": ">=1.2 <2.0",
+      "sys_object_id_prefixes": ["1.3.6.1.4.1.32473.1"],
+      "validation": "lab_tested"
+    }
+  ],
+  "permissions": {
+    "network": [
+      { "protocol": "snmp", "transport": "udp", "default_port": 161 },
+      { "protocol": "ssh", "transport": "tcp", "default_port": 22 }
+    ],
+    "credential_kinds": ["snmp_v3", "ssh_password", "ssh_key"],
+    "ssh_command_allowlist": [
+      "terminal length 0",
+      "enable",
+      "show version",
+      "show running-config",
+      "show startup-config"
+    ]
+  },
+  "limits": {
+    "max_concurrent_calls": 8,
+    "max_memory_mb": 128,
+    "default_timeouts": { "inventory.read": 60, "config.read": 180 }
+  },
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "strip_volatile_lines": { "type": "boolean", "default": true }
+    }
+  },
+  "fixtures": ["fixtures/ssh-config-device"]
+}

@@ -1,0 +1,87 @@
+{
+  "$schema": "../plugin-manifest.schema.json",
+  "manifest_version": 1,
+  "id": "org.opennetmanager.snmp-generic",
+  "name": "Generic SNMP",
+  "description": "Vendor-neutral SNMP v2c/v3 collector using standard MIBs (SNMPv2-MIB, IF-MIB, ENTITY-MIB, LLDP-MIB, Q-BRIDGE-MIB, IP-MIB).",
+  "version": "0.1.0",
+  "publisher": {
+    "name": "OpenNetManager project",
+    "url": "https://github.com/anhtn1980/OpenNetManager"
+  },
+  "license": "Apache-2.0",
+  "source_url": "https://github.com/anhtn1980/OpenNetManager",
+  "protocol": {
+    "major": 1,
+    "min_minor": 0
+  },
+  "runtime": {
+    "type": "executable",
+    "executables": {
+      "linux-amd64": "bin/linux-amd64/onm-plugin-snmp-generic",
+      "linux-arm64": "bin/linux-arm64/onm-plugin-snmp-generic"
+    }
+  },
+  "capabilities": [
+    "inventory.read",
+    "interfaces.read",
+    "neighbors.read",
+    "fdb.read",
+    "arp.read",
+    "metrics.read"
+  ],
+  "supported_devices": [
+    {
+      "vendor": "any",
+      "validation": "untested",
+      "capabilities": ["inventory.read", "interfaces.read", "metrics.read"]
+    }
+  ],
+  "permissions": {
+    "network": [
+      { "protocol": "snmp", "transport": "udp", "default_port": 161 }
+    ],
+    "credential_kinds": ["snmp_v3", "snmp_v2c"]
+  },
+  "limits": {
+    "max_concurrent_calls": 32,
+    "max_memory_mb": 256,
+    "default_timeouts": {
+      "inventory.read": 120,
+      "interfaces.read": 120,
+      "neighbors.read": 60,
+      "fdb.read": 120,
+      "arp.read": 60,
+      "metrics.read": 30
+    }
+  },
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "max_repetitions": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50,
+        "default": 10,
+        "description": "GETBULK max-repetitions."
+      },
+      "retries": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 5,
+        "default": 1
+      },
+      "request_timeout_ms": {
+        "type": "integer",
+        "minimum": 200,
+        "maximum": 10000,
+        "default": 2000
+      }
+    }
+  },
+  "fixtures": [
+    "fixtures/generic-l2-switch",
+    "fixtures/generic-router"
+  ]
+}
