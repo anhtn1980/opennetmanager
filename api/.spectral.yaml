@@ -1,0 +1,171 @@
+# Spectral ruleset for api/openapi.yaml (SPEC-005 §4.6). Run:
+#   npx @stoplight/spectral-cli lint api/openapi.yaml --ruleset api/.spectral.yaml --fail-severity=warn
+extends:
+  - [spectral:oas, recommended]
+
+rules:
+  # SEC-010: every operation declares a permission from the catalogue.
+  onm-operation-permission:
+    description: Every operation must declare x-onm-permission from the permission catalogue (SEC-010).
+    severity: error
+    given: $.paths[*][get,put,post,patch,delete]
+    then:
+      - field: x-onm-permission
+        function: truthy
+      - field: x-onm-permission
+        function: enumeration
+        functionOptions:
+          values:
+            - public
+            - self
+            - stream.subscribe
+            - site.read
+            - site.manage
+            - user.manage
+            - token.manage
+            - settings.read
+            - settings.manage
+            - audit.read
+            - job.read
+            - job.cancel
+            - discovery.read
+            - discovery.manage
+            - discovery.run
+            - credential.read
+            - credential.manage
+            - inventory.read
+            - inventory.edit
+            - inventory.delete
+            - endpoints.read
+            - endpoints.edit
+            - topology.read
+            - history.read
+            - identity.read
+            - identity.review
+            - identity.admin
+            - export
+
+  # SEC-011: step-up flag is explicit on every operation.
+  onm-operation-step-up:
+    description: Every operation must declare x-onm-step-up as a boolean (SEC-011).
+    severity: error
+    given: $.paths[*][get,put,post,patch,delete]
+    then:
+      field: x-onm-step-up
+      function: schema
+      functionOptions:
+        schema:
+          type: boolean
+
+  onm-operation-milestone:
+    description: Every operation must declare x-onm-milestone (M1 or M2 in v0).
+    severity: error
+    given: $.paths[*][get,put,post,patch,delete]
+    then:
+      field: x-onm-milestone
+      function: enumeration
+      functionOptions:
+        values: [M1, M2]
+
+  # SEC-001: public operations are explicitly unauthenticated, everything else inherits global security.
+  onm-public-has-empty-security:
+    description: Operations with x-onm-permission public must set `security: []` (SEC-001).
+    severity: error
+    given: $.paths[*][?(@['x-onm-permission'] == 'public')]
+    then:
+      field: security
+      function: schema
+      functionOptions:
+        schema:
+          type: array
+          maxItems: 0
+
+  onm-non-public-no-security-override:
+    description: Only public operations may override `security` (SEC-001 default-deny).
+    severity: error
+    given: $.paths[*][?(@['x-onm-permission'] != 'public')]
+    then:
+      field: security
+      function: falsy
+
+  # GET never changes state (SEC-005): step-up/idempotency are for writes only.
+  onm-get-no-step-up:
+    description: GET operations must not require step-up (GET never changes state, SEC-005).
+    severity: error
+    given: $.paths[*].get
+    then:
+      field: x-onm-step-up
+      function: falsy
+
+  # SEC-023: secret-looking properties must be write-only (the one-time API token is the documented exception).
+  onm-secret-fields-write-only:
+    description: Secret-bearing properties must be writeOnly (SEC-023).
+    severity: error
+    given: $.components.schemas..properties[?(@property.match(/^(password|current_password|new_password|passphrase|auth_passphrase|priv_passphrase|community|private_key|secret|setup_token)$/))]
+    then:
+      field: writeOnly
+      function: truthy
+
+  onm-token-field-write-only-or-once:
+    description: A `token` property is writeOnly, or readOnly with x-onm-secret-once (SEC-006, SEC-023).
+    severity: error
+    given: $.components.schemas..properties.token
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          anyOf:
+            - required: [writeOnly]
+              properties:
+                writeOnly:
+                  const: true
+            - required: [x-onm-secret-once, readOnly]
+              properties:
+                readOnly:
+                  const: true
+
+  onm-paths-versioned:
+    description: Paths live under /api/v1 (ADR-007), except /health and /ready.
+    severity: error
+    given: $.paths
+    then:
+      field: '@key'
+      function: pattern
+      functionOptions:
+        match: '^(/api/v1(/([a-z0-9_-]+|\{[a-zA-Z]+\}))+|/health|/ready)$'
+
+  onm-operation-id-camel:
+    description: operationId is lowerCamelCase (stable names for Go and TS codegen).
+    severity: error
+    given: $.paths[*][get,put,post,patch,delete].operationId
+    then:
+      function: pattern
+      functionOptions:
+        match: '^[a-z][a-zA-Z0-9]+$'
+
+  onm-error-responses-problem-json:
+    description: 4xx/5xx responses use application/problem+json (RFC 9457).
+    severity: error
+    given: $.components.responses[?(@property != 'DeviceMergedRedirect')].content
+    then:
+      field: application/problem+json
+      function: truthy
+
+  onm-writes-csrf:
+    description: Non-public state-changing operations reference the X-ONM-Request CSRF header (SEC-005).
+    severity: error
+    given: $.paths[*][?(@property.match(/^(put|post|patch|delete)$/) && @['x-onm-permission'] != 'public')]
+    then:
+      field: parameters
+      function: schema
+      functionOptions:
+        schema:
+          type: array
+          contains:
+            type: object
+            properties:
+              name:
+                const: X-ONM-Request
+              in:
+                const: header
+            required: [name, in]
