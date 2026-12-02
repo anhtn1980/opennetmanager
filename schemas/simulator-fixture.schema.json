@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:onm:schema:simulator-fixture:1",
+  "title": "OpenNetManager device simulator fixture",
+  "description": "Descriptor (fixture.yaml or fixture.json) of one simulated device used by the plugin conformance kit and integration tests. Status: DRAFT, SPEC-003 section 3.16. Fixtures must contain only synthetic data: documentation IP ranges, documentation MAC ranges and test-only credentials.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["fixture_version", "id", "device", "address", "endpoints", "expected", "sanitization"],
+  "properties": {
+    "fixture_version": { "const": 1 },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,63}$"
+    },
+    "description": { "type": "string", "maxLength": 500 },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vendor", "model"],
+      "properties": {
+        "vendor": { "type": "string" },
+        "model": { "type": "string" },
+        "firmware": { "type": "string" },
+        "sys_object_id": { "type": "string", "pattern": "^[0-2](\\.[0-9]+)+$" }
+      }
+    },
+    "address": {
+      "type": "string",
+      "description": "Simulated management address. Must be in a documentation range (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24 or 2001:db8::/32).",
+      "pattern": "^(192\\.0\\.2\\.|198\\.51\\.100\\.|203\\.0\\.113\\.)[0-9]{1,3}$|^2001:db8:"
+    },
+    "endpoints": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "snmp": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["data"],
+          "properties": {
+            "data": {
+              "type": "string",
+              "description": "Relative path of an snmpsim-style .snmprec file (OID|TAG|VALUE per line).",
+              "pattern": "^snmp/[A-Za-z0-9._-]+\\.snmprec$"
+            },
+            "v2c_communities": {
+              "type": "array",
+              "description": "Test-only community strings.",
+              "items": { "type": "string" }
+            },
+            "v3_users": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["username", "security_level"],
+                "properties": {
+                  "username": { "type": "string" },
+                  "security_level": { "enum": ["no_auth_no_priv", "auth_no_priv", "auth_priv"] },
+                  "auth_protocol": { "enum": ["md5", "sha1", "sha224", "sha256", "sha384", "sha512"] },
+                  "auth_passphrase": { "type": "string" },
+                  "priv_protocol": { "enum": ["des", "aes128", "aes192", "aes256"] },
+                  "priv_passphrase": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "ssh": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["session"],
+          "properties": {
+            "session": {
+              "type": "string",
+              "description": "Relative path of the SSH session script (prompts, paging, command -> output file).",
+              "pattern": "^ssh/[A-Za-z0-9._-]+\\.(yaml|json)$"
+            },
+            "username": { "type": "string" },
+            "password": { "type": "string", "description": "Test-only password." },
+            "host_key": {
+              "type": "string",
+              "description": "Relative path of a test-only host private key.",
+              "pattern": "^ssh/[A-Za-z0-9._-]+$"
+            }
+          }
+        },
+        "http": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["routes"],
+          "properties": {
+            "routes": {
+              "type": "string",
+              "description": "Relative path of the recorded route table (method, path, status, headers, body file).",
+              "pattern": "^http/[A-Za-z0-9._-]+\\.(yaml|json)$"
+            },
+            "tls": { "type": "boolean", "default": true },
+            "token": { "type": "string", "description": "Test-only API token." }
+          }
+        }
+      }
+    },
+    "faults": {
+      "type": "array",
+      "description": "Fault injection used by conformance tests.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "enum": ["no_response", "auth_fail", "slow_response", "drop_rate", "truncate_table", "malformed_output", "rate_limit", "host_key_change"]
+          },
+          "endpoint": { "enum": ["snmp", "ssh", "http"] },
+          "after_requests": { "type": "integer", "minimum": 0 },
+          "delay_ms": { "type": "integer", "minimum": 0 },
+          "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+          "match": { "type": "string", "description": "OID prefix, command or HTTP path the fault applies to." }
+        }
+      }
+    },
+    "expected": {
+      "type": "object",
+      "description": "Golden normalized observations per capability (proto3 JSON mapping of a list of Observation).",
+      "minProperties": 1,
+      "propertyNames": {
+        "enum": ["inventory.read", "interfaces.read", "neighbors.read", "fdb.read", "arp.read", "metrics.read", "config.read"]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file"],
+        "properties": {
+          "file": { "type": "string", "pattern": "^expected/[A-Za-z0-9._-]+\\.json$" },
+          "ignore_fields": {
+            "type": "array",
+            "description": "JSON paths ignored in comparison. Core-stamped provenance and timestamps are always ignored.",
+            "items": { "type": "string" }
+          },
+          "order_insensitive": { "type": "boolean", "default": true }
+        }
+      }
+    },
+    "sanitization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["synthetic"],
+      "properties": {
+        "synthetic": {
+          "const": true,
+          "description": "Must be true: the fixture contains no customer data, real credentials or real addresses."
+        },
+        "derived_from": { "type": "string", "description": "Free text, e.g. 'lab device, anonymized'." },
+        "reviewed_by": { "type": "string" }
+      }
+    }
+  }
+}

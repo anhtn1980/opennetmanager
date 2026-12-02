@@ -1,0 +1,293 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:onm:schema:plugin-manifest:1",
+  "title": "OpenNetManager plugin manifest",
+  "description": "Manifest (plugin.json) shipped at the root of every OpenNetManager plugin package. Status: DRAFT, SPEC-003 (plugin protocol v0, onm.plugin.v1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifest_version",
+    "id",
+    "name",
+    "version",
+    "publisher",
+    "license",
+    "protocol",
+    "runtime",
+    "capabilities",
+    "permissions"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional reference to this schema, for editor support."
+    },
+    "manifest_version": {
+      "const": 1,
+      "description": "Version of the manifest format. Only 1 is defined."
+    },
+    "id": {
+      "type": "string",
+      "description": "Globally unique plugin ID in reverse-DNS form. Never reused for a different plugin.",
+      "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9-]*)+$",
+      "minLength": 3,
+      "maxLength": 128
+    },
+    "name": {
+      "type": "string",
+      "description": "Display name.",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "version": {
+      "$ref": "#/$defs/semver",
+      "description": "Plugin version (Semantic Versioning 2.0.0)."
+    },
+    "publisher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "url": { "type": "string", "format": "uri" },
+        "contact": {
+          "type": "string",
+          "description": "Security contact (email address or URL).",
+          "maxLength": 254
+        }
+      }
+    },
+    "license": {
+      "type": "string",
+      "description": "SPDX license expression of the plugin package.",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "homepage": { "type": "string", "format": "uri" },
+    "source_url": { "type": "string", "format": "uri" },
+    "protocol": {
+      "type": "object",
+      "description": "Plugin protocol compatibility. The major version is the proto package (onm.plugin.v1 => 1).",
+      "additionalProperties": false,
+      "required": ["major", "min_minor"],
+      "properties": {
+        "major": { "const": 1 },
+        "min_minor": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Lowest protocol minor version the plugin can work with. The core refuses to load the plugin if its own minor is lower."
+        }
+      }
+    },
+    "min_core_version": {
+      "$ref": "#/$defs/semver",
+      "description": "Optional lowest core version required (for features outside the protocol, e.g. canonical metric names)."
+    },
+    "runtime": {
+      "description": "How the core launches the plugin process.",
+      "oneOf": [
+        { "$ref": "#/$defs/runtimeExecutable" },
+        { "$ref": "#/$defs/runtimePython" }
+      ]
+    },
+    "capabilities": {
+      "type": "array",
+      "description": "Read capabilities implemented by the plugin. Write capabilities (*.write) are rejected until M6.",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/capability" }
+    },
+    "supported_devices": {
+      "type": "array",
+      "description": "Devices the plugin targets. Brand-level claims are not enough: list models and firmware, with a validation level.",
+      "items": { "$ref": "#/$defs/supportedDevice" }
+    },
+    "permissions": {
+      "type": "object",
+      "description": "What the plugin needs. The admin grants these when enabling the plugin; the core enforces them.",
+      "additionalProperties": false,
+      "required": ["network", "credential_kinds"],
+      "properties": {
+        "network": {
+          "type": "array",
+          "description": "Outbound connections the plugin makes towards targets (always limited to the call's target and the core's scope allow-list).",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["protocol", "transport", "default_port"],
+            "properties": {
+              "protocol": {
+                "enum": ["snmp", "ssh", "https", "http", "netconf", "telnet", "other"],
+                "description": "Application protocol. 'telnet' and 'http' are allowed but flagged as insecure in the UI."
+              },
+              "transport": { "enum": ["tcp", "udp"] },
+              "default_port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+            }
+          }
+        },
+        "credential_kinds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": ["snmp_v2c", "snmp_v3", "ssh_password", "ssh_key", "api_token", "http_basic"]
+          }
+        },
+        "internet_access": {
+          "const": false,
+          "description": "Plugins never need Internet access in v1. Reserved for future use; must be false if present."
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_concurrent_calls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256,
+          "default": 8,
+          "description": "Upper bound of concurrent Probe/Collect calls the plugin can serve. The core may use a lower value."
+        },
+        "max_memory_mb": {
+          "type": "integer",
+          "minimum": 32,
+          "maximum": 4096,
+          "default": 256,
+          "description": "Expected peak resident memory. Used for the memory limit or RSS watchdog."
+        },
+        "default_timeouts": {
+          "type": "object",
+          "description": "Suggested per-capability deadlines in seconds. The core clamps them to its own maximum (600 s).",
+          "additionalProperties": false,
+          "propertyNames": { "$ref": "#/$defs/capability" },
+          "patternProperties": {
+            "^[a-z]+\\.read$": { "type": "integer", "minimum": 1, "maximum": 600 }
+          }
+        }
+      }
+    },
+    "config_schema": {
+      "type": "object",
+      "description": "JSON Schema (2020-12) for the plugin-level configuration sent in Configure. MUST NOT describe secrets; credentials are delivered per call.",
+      "default": { "type": "object", "properties": {}, "additionalProperties": false }
+    },
+    "call_options_schema": {
+      "type": "object",
+      "description": "Optional JSON Schema (2020-12) for CollectOptions.extra."
+    },
+    "fixtures": {
+      "type": "array",
+      "description": "Relative paths of simulator fixtures shipped with the package, used by the conformance kit.",
+      "items": { "type": "string", "pattern": "^fixtures/[A-Za-z0-9._/-]+$" }
+    }
+  },
+  "$defs": {
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$"
+    },
+    "capability": {
+      "description": "A read capability. Any *.write value is rejected until milestone M6 (owner G2 decision).",
+      "enum": [
+        "inventory.read",
+        "interfaces.read",
+        "neighbors.read",
+        "fdb.read",
+        "arp.read",
+        "metrics.read",
+        "config.read"
+      ],
+      "not": { "type": "string", "pattern": "\\.write$" }
+    },
+    "platformKey": {
+      "type": "string",
+      "enum": ["linux-amd64", "linux-arm64", "windows-amd64", "darwin-arm64", "darwin-amd64"]
+    },
+    "relativePath": {
+      "type": "string",
+      "description": "Path relative to the package root. No absolute paths, no '..' segments.",
+      "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[A-Za-z0-9._/-]+$",
+      "maxLength": 255
+    },
+    "runtimeExecutable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "executables"],
+      "properties": {
+        "type": { "const": "executable" },
+        "executables": {
+          "type": "object",
+          "description": "One native executable per platform. At least linux-amd64 or linux-arm64 is required for production use.",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/platformKey" },
+          "additionalProperties": { "$ref": "#/$defs/relativePath" }
+        },
+        "args": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 256 },
+          "maxItems": 16
+        }
+      }
+    },
+    "runtimePython": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "python", "entry_module"],
+      "properties": {
+        "type": { "const": "python" },
+        "python": {
+          "type": "string",
+          "description": "Required Python minor version range, e.g. \">=3.11,<3.14\".",
+          "maxLength": 64
+        },
+        "entry_module": {
+          "type": "string",
+          "description": "Module run with 'python -m'.",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+        },
+        "vendor_dir": {
+          "$ref": "#/$defs/relativePath",
+          "description": "Directory with vendored, pure-Python dependencies (added to PYTHONPATH). Defaults to 'lib'."
+        }
+      }
+    },
+    "supportedDevice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vendor", "validation"],
+      "properties": {
+        "vendor": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "models": {
+          "type": "array",
+          "description": "Model names or glob patterns (e.g. 'CBS350-*').",
+          "items": { "type": "string", "maxLength": 80 }
+        },
+        "firmware": {
+          "type": "string",
+          "description": "Firmware range in free form, e.g. '>=3.1 <4.0'.",
+          "maxLength": 80
+        },
+        "sys_object_id_prefixes": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[0-2](\\.[0-9]+)+$" }
+        },
+        "capabilities": {
+          "type": "array",
+          "description": "Capabilities validated for these devices; defaults to all plugin capabilities.",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/capability" }
+        },
+        "validation": {
+          "enum": ["lab_tested", "field_tested", "community_reported", "untested"],
+          "description": "How support was verified. Shown in the compatibility matrix."
+        }
+      }
+    }
+  }
+}

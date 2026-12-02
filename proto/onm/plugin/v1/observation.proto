@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Normalized observations for the OpenNetManager plugin protocol (onm.plugin.v1).
+// Status: DRAFT (SPEC-003, protocol minor 0). See docs/specs/SPEC-003-plugin-protocol-v0.md.
+//
+// These messages are kept in their own file so that the collector protocol
+// (remote collectors, ADR-012) can import them unchanged.
+//
+// Conventions:
+//   - MAC addresses: lower-case, colon-separated, 6 octets ("00:00:5e:00:53:01").
+//   - IP addresses: IP literal, IPv6 in RFC 5952 form. Prefixes as separate length.
+//   - Enumerated strings from device MIBs keep their numeric value where a
+//     standard registry exists (for example IANAifType).
+//   - Unknown/absent values are left at the proto default; plugins must not
+//     invent placeholders such as "N/A" or "unknown".
+
+syntax = "proto3";
+
+package onm.plugin.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "onm/plugin/v1/common.proto";
+
+option go_package = "github.com/anhtn1980/opennetmanager/gen/go/onm/plugin/v1;pluginv1";
+
+// ---------------------------------------------------------------------------
+// Provenance and identity evidence
+// ---------------------------------------------------------------------------
+
+// Where an observation came from. Every Observation MUST carry provenance.
+// Fields marked "core-stamped" are filled by the SDK from the request context;
+// the core overwrites them with its authoritative values and counts any
+// mismatch as a protocol violation.
+message Provenance {
+  // Plugin that produced the observation (manifest "id", core-stamped).
+  string plugin_id = 1;
+  // Plugin semver (manifest "version", core-stamped).
+  string plugin_version = 2;
+  // Capability under which the data was collected.
+  Capability capability = 3;
+  // Wire protocol used towards the device: "snmp", "ssh", "https", "netconf", ...
+  string source_protocol = 4;
+  // Precise source, for example "LLDP-MIB::lldpRemTable", "show lldp neighbors detail",
+  // "GET /api/v1/system". Free text, no secrets.
+  string source_detail = 5;
+  // Time at which the plugin read the data from the device (plugin clock,
+  // UTC). The core rejects values more than 5 minutes in the future.
+  google.protobuf.Timestamp observed_at = 6;
+  // Confidence in [0.0, 1.0]. 1.0 = read directly from an authoritative
+  // device table; lower values = inferred or parsed heuristically.
+  float confidence = 7;
+  // Site and collector that ran the call (ADR-012, core-stamped).
+  string site_id = 8;
+  string collector_id = 9;
+  // Job and run correlation (ADR-004, core-stamped).
+  string job_id = 10;
+  string run_id = 11;
+  // Address actually queried (core-stamped from Target.address).
+  string target_address = 12;
+}
+
+// Identifier evidence for device reconciliation (ADR-013, detailed in SPEC-002).
+// Assumption: SPEC-002 consumes this list and owns the weights; this protocol
+// only transports the raw identifiers.
+message Identifier {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_CHASSIS_SERIAL = 1;     // vendor chassis / system serial number
+    KIND_LLDP_CHASSIS_ID = 2;    // LLDP chassis ID; see chassis_id_subtype
+    KIND_SYS_OBJECT_ID = 3;      // SNMP sysObjectID
+    KIND_SYS_NAME = 4;           // SNMP sysName / hostname
+    KIND_BASE_MAC = 5;           // bridge base MAC / system MAC
+    KIND_INTERFACE_MAC = 6;      // MAC of an interface
+    KIND_MANAGEMENT_IP = 7;      // weak, never sufficient alone (ADR-013)
+    KIND_VENDOR_DEVICE_ID = 8;   // vendor cloud/controller device UUID
+    KIND_MODULE_SERIAL = 9;      // serial of a stack member / module
+  }
+  Kind kind = 1;
+  string value = 2;
+  // For KIND_LLDP_CHASSIS_ID: LLDP chassis ID subtype (IEEE 802.1AB, 1..7).
+  uint32 chassis_id_subtype = 3;
+}
+
+// One normalized observation. The core assigns the persistent observation ID.
+message Observation {
+  Provenance provenance = 1;
+  // Identifiers of the device the observation is ABOUT (the target device for
+  // all body types; neighbor remote identifiers live inside NeighborObservation).
+  repeated Identifier identifiers = 2;
+  // Monotonic sequence number within one Collect call, starting at 1.
+  uint64 sequence = 3;
+
+  oneof body {
+    DeviceObservation device = 10;        // inventory.read
+    ModuleObservation module = 11;        // inventory.read
+    VlanObservation vlan = 12;            // inventory.read
+    InterfaceObservation interface = 13;  // interfaces.read
+    NeighborObservation neighbor = 14;    // neighbors.read
+    FdbEntry fdb_entry = 15;              // fdb.read
+    ArpEntry arp_entry = 16;              // arp.read
+    MetricBatch metrics = 17;             // metrics.read
+    ConfigChunk config_chunk = 18;        // config.read
+  }
+}
+
+// ---------------------------------------------------------------------------
+// inventory.read
+// ---------------------------------------------------------------------------
+
+message DeviceObservation {
+  string sys_name = 1;
+  string sys_descr = 2;
+  string sys_object_id = 3;
+  string sys_location = 4;
+  string sys_contact = 5;
+  google.protobuf.Duration uptime = 6;
+
+  string vendor = 7;            // normalized vendor name from the plugin's vendor table
+  string model = 8;
+  string serial_number = 9;
+  string hardware_revision = 10;
+  string os_name = 11;          // e.g. "IOS-XE", "RouterOS", "EdgeOS"
+  string firmware_version = 12;
+  string base_mac = 13;
+
+  // Device role hint: "switch", "router", "firewall", "access_point",
+  // "wireless_controller", "ups", "printer", "server", "other".
+  string role_hint = 14;
+
+  // Additional management addresses reported by the device.
+  repeated string management_addresses = 15;
+}
+
+// Physical entity: chassis, stack member, line card, PSU, fan, transceiver.
+message ModuleObservation {
+  // Stable index within the device (e.g. ENTITY-MIB entPhysicalIndex).
+  string entity_id = 1;
+  string parent_entity_id = 2;
+  // "chassis", "stack_member", "module", "power_supply", "fan", "transceiver", "other".
+  string entity_class = 3;
+  string name = 4;
+  string description = 5;
+  string model = 6;
+  string serial_number = 7;
+  string hardware_revision = 8;
+  string firmware_version = 9;
+  uint32 position = 10;  // relative position within parent, 0 if unknown
+  bool field_replaceable = 11;
+}
+
+message VlanObservation {
+  uint32 vlan_id = 1;  // 1..4094
+  string name = 2;
+  // "active", "suspended", "other"
+  string state = 3;
+}
+
+// ---------------------------------------------------------------------------
+// interfaces.read
+// ---------------------------------------------------------------------------
+
+message InterfaceObservation {
+  enum AdminStatus {
+    ADMIN_STATUS_UNSPECIFIED = 0;
+    ADMIN_STATUS_UP = 1;
+    ADMIN_STATUS_DOWN = 2;
+    ADMIN_STATUS_TESTING = 3;
+  }
+  enum OperStatus {
+    OPER_STATUS_UNSPECIFIED = 0;
+    OPER_STATUS_UP = 1;
+    OPER_STATUS_DOWN = 2;
+    OPER_STATUS_TESTING = 3;
+    OPER_STATUS_UNKNOWN = 4;
+    OPER_STATUS_DORMANT = 5;
+    OPER_STATUS_NOT_PRESENT = 6;
+    OPER_STATUS_LOWER_LAYER_DOWN = 7;
+  }
+  enum Duplex {
+    DUPLEX_UNSPECIFIED = 0;
+    DUPLEX_HALF = 1;
+    DUPLEX_FULL = 2;
+  }
+  enum VlanMode {
+    VLAN_MODE_UNSPECIFIED = 0;
+    VLAN_MODE_ACCESS = 1;
+    VLAN_MODE_TRUNK = 2;
+    VLAN_MODE_ROUTED = 3;
+  }
+
+  InterfaceRef ref = 1;
+  string description = 2;  // ifDescr
+  string alias = 3;        // ifAlias / user description
+  uint32 iana_if_type = 4; // IANAifType number (6 = ethernetCsmacd, 161 = ieee8023adLag, ...)
+  string mac_address = 5;
+  uint32 mtu = 6;
+  uint64 speed_bps = 7;
+  AdminStatus admin_status = 8;
+  OperStatus oper_status = 9;
+  google.protobuf.Timestamp last_change = 10;
+  Duplex duplex = 11;
+
+  // Parent interface for sub-interfaces, or the aggregate for LAG members.
+  InterfaceRef parent = 12;
+  bool is_lag_member = 13;
+
+  VlanMode vlan_mode = 14;
+  uint32 access_vlan = 15;
+  uint32 native_vlan = 16;
+  repeated uint32 trunk_vlans = 17;
+
+  repeated InterfaceAddress addresses = 18;
+}
+
+message InterfaceAddress {
+  string address = 1;
+  uint32 prefix_length = 2;
+  string vrf = 3;  // empty = global/default
+  bool secondary = 4;
+}
+
+// ---------------------------------------------------------------------------
+// neighbors.read
+// ---------------------------------------------------------------------------
+
+message NeighborObservation {
+  enum Protocol {
+    PROTOCOL_UNSPECIFIED = 0;
+    PROTOCOL_LLDP = 1;
+    PROTOCOL_CDP = 2;
+    PROTOCOL_OTHER = 3;  // vendor discovery protocol; see source_detail
+  }
+  Protocol protocol = 1;
+  InterfaceRef local_interface = 2;
+
+  string remote_chassis_id = 3;
+  uint32 remote_chassis_id_subtype = 4;  // LLDP subtype 1..7; 0 for CDP
+  string remote_port_id = 5;
+  uint32 remote_port_id_subtype = 6;     // LLDP subtype 1..7; 0 for CDP
+  string remote_port_description = 7;
+  string remote_sys_name = 8;
+  string remote_sys_description = 9;
+  repeated string remote_management_addresses = 10;
+  // Capability names as advertised: "bridge", "router", "wlan_ap", "telephone", "station", ...
+  repeated string remote_capabilities = 11;
+  string remote_platform = 12;           // CDP platform string
+  google.protobuf.Duration ttl = 13;
+}
+
+// ---------------------------------------------------------------------------
+// fdb.read
+// ---------------------------------------------------------------------------
+
+message FdbEntry {
+  enum EntryType {
+    ENTRY_TYPE_UNSPECIFIED = 0;
+    ENTRY_TYPE_LEARNED = 1;
+    ENTRY_TYPE_STATIC = 2;
+    ENTRY_TYPE_SELF = 3;  // the bridge's own MAC
+    ENTRY_TYPE_OTHER = 4;
+  }
+  string mac_address = 1;
+  uint32 vlan_id = 2;  // 0 if the device does not report a VLAN
+  InterfaceRef interface = 3;
+  EntryType entry_type = 4;
+}
+
+// ---------------------------------------------------------------------------
+// arp.read
+// ---------------------------------------------------------------------------
+
+message ArpEntry {
+  enum EntryType {
+    ENTRY_TYPE_UNSPECIFIED = 0;
+    ENTRY_TYPE_DYNAMIC = 1;
+    ENTRY_TYPE_STATIC = 2;
+    ENTRY_TYPE_LOCAL = 3;    // the device's own address
+    ENTRY_TYPE_INVALID = 4;  // incomplete / failed resolution
+  }
+  string ip_address = 1;     // IPv4 (ARP) or IPv6 (neighbour discovery)
+  string mac_address = 2;
+  InterfaceRef interface = 3;
+  string vrf = 4;
+  EntryType entry_type = 5;
+  google.protobuf.Duration age = 6;
+}
+
+// ---------------------------------------------------------------------------
+// metrics.read
+// ---------------------------------------------------------------------------
+
+// A batch of samples taken in one polling pass. Metric names come from the
+// canonical catalogue in SPEC-003 section 3.6; vendor-specific metrics use the
+// prefix "x.<plugin-short-name>." and are stored only if the admin enables them.
+message MetricBatch {
+  repeated MetricSample samples = 1;
+}
+
+message MetricSample {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_GAUGE = 1;
+    KIND_COUNTER = 2;  // monotonic; the core computes rates and handles wraps/resets
+  }
+  string name = 1;     // e.g. "interface.in_octets", "device.cpu_utilization"
+  Kind kind = 2;
+  double value = 3;
+  string unit = 4;     // UCUM-style: "By", "1", "%", "Cel", "W", "s"
+  // Resource the sample belongs to. Unset = the device itself.
+  InterfaceRef interface = 5;
+  // Non-interface sub-resource (module entity_id, PSU, fan, PoE port...).
+  string entity_id = 6;
+  // Low-cardinality labels only (e.g. "cpu": "0"). Max 8 labels.
+  map<string, string> labels = 7;
+  // Per-sample timestamp if it differs from provenance.observed_at.
+  google.protobuf.Timestamp sampled_at = 8;
+}
+
+// ---------------------------------------------------------------------------
+// config.read
+// ---------------------------------------------------------------------------
+
+// Configuration snapshots are streamed in chunks (max 256 KiB of data per
+// chunk) so that large configs stay below the gRPC message limit. All chunks of
+// one snapshot share snapshot_key; the last chunk has last = true and carries
+// the SHA-256 of the complete content. Redaction is done by the core
+// (ADR-011); plugins send the content as read and MUST NOT persist it.
+message ConfigChunk {
+  // Plugin-chosen key, unique within the call (e.g. "running", "startup").
+  string snapshot_key = 1;
+  // "running", "startup", "candidate", "other"
+  string config_kind = 2;
+  // "text/plain", "application/json", "application/xml"
+  string content_type = 3;
+  uint32 chunk_index = 4;  // 0-based
+  bytes data = 5;
+  bool last = 6;
+  // Hex-encoded SHA-256 of the concatenated data; only on the last chunk.
+  string sha256 = 7;
+  // Total size in bytes; only on the last chunk.
+  uint64 total_size = 8;
+}

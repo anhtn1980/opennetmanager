@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Custom options for the OpenNetManager plugin protocol (onm.plugin.v1).
+// Status: DRAFT (SPEC-003, protocol minor 0). See docs/specs/SPEC-003-plugin-protocol-v0.md.
+
+syntax = "proto3";
+
+package onm.plugin.v1;
+
+import "google/protobuf/descriptor.proto";
+
+option go_package = "github.com/anhtn1980/opennetmanager/gen/go/onm/plugin/v1;pluginv1";
+
+extend google.protobuf.FieldOptions {
+  // Marks a field that carries secret material (passwords, keys, community
+  // strings, tokens). Generated SDK code and the core MUST:
+  //   - never log the value (log redaction is driven by this option),
+  //   - never persist the value to disk,
+  //   - zero/discard the value as soon as the call that delivered it ends.
+  // Field number 50001 is in the range reserved for in-house options.
+  bool sensitive = 50001;
+}
