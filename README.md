@@ -23,8 +23,8 @@ OpenNetManager is a local-first, hybrid-capable, multi-vendor network management
 - `docs/change-management/`: changelog and architecture decision records.
 - `docs/development/`: coding, testing and completion standards.
 
-## Initial scope
-M0 establishes the product and engineering foundation. It does not claim that a working application, CI pipeline, or vendor integration already exists.
+## Current phase
+M0.5 — design hardening. Target users: SMB/office IT, system integrators and device distributors, starting with one site. Stack: Go, PostgreSQL, React + TypeScript, out-of-process gRPC plugins, Docker Compose. See the [Design Review](docs/architecture/DESIGN_REVIEW_2026-12.md), [PRD](docs/product/PRODUCT_REQUIREMENTS.md), [Roadmap](docs/project-management/ROADMAP.md) and [Agent Workflow](docs/development/AGENT_WORKFLOW.md). No working application, CI pipeline or vendor integration exists yet.
 
 ## License
-See [LICENSE-STATUS.md](LICENSE-STATUS.md). A license has not yet been selected.
+Licensed under the [Apache License 2.0](LICENSE) ([ADR-010](docs/change-management/adr/ADR-010-license-apache-2.md)). See [NOTICE](NOTICE) and [LICENSE-STATUS.md](LICENSE-STATUS.md).

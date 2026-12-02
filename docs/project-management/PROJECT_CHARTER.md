@@ -20,7 +20,10 @@ Provide one extensible platform to discover, inventory, monitor and understand m
 ## Principles
 Local-first hybrid deployment, plugin-first integration, vendor-neutral core, security by design, observable behavior, documented decisions, and human approval for consequential actions.
 
-## Initial vendor targets
+## Users and vendors
+**Target users:** SMB/office IT, system integrators and device distributors; single site first (ADR-001).
+
+## Initial vendor targets (unchanged)
 Generic SNMP, Cisco, MikroTik, Ubiquiti UniFi, HPE/Aruba, Ruijie, Fortinet, TP-Link, Juniper, Ruckus and Hirschmann. Support must be validated per model, firmware and protocol; this list is not a compatibility guarantee.
 
 ## Success criteria

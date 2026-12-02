@@ -9,5 +9,6 @@
 | QA-005 | What does vendor support mean? | Model-specific validation |
 | QA-006 | How is topology confidence represented? | Required |
 | QA-007 | How do agents hand over work? | Required |
+| QA-008 | Which agent work needs engineer approval? | Accepted |
 
 See `questions/` for individual answers.

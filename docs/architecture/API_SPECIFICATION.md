@@ -1,6 +1,6 @@
 # API Specification (M0 Draft)
 
-The API is a proposed contract, not an implemented service. Use versioned routes under `/api/v1`.
+The API is a proposed contract, not an implemented service. Use versioned routes under `/api/v1`. ADR-007 (proposed) makes `api/openapi.yaml` the source of truth (SPEC-005).
 
 ## Resource groups
 - `GET /health` — service health.
