@@ -17,7 +17,7 @@ Detailed scope per milestone is in [ROADMAP.md](ROADMAP.md). Items become task c
 - [x] Identity reconciliation spec + golden fixtures (SPEC-002).
 - [x] Plugin protocol v0 (SPEC-003).
 - [x] Threat model (SPEC-004).
-- [ ] OpenAPI v0 (SPEC-005).
+- [x] OpenAPI v0 (SPEC-005).
 - [x] Add `LICENSE` and `NOTICE` files.
 - [ ] Create M1 task cards.
 

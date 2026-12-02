@@ -22,4 +22,6 @@
 
 | D-018 | M0.5 spec decisions: SPEC-001…004 approved; plugin container (M4), identity roles, no auto-merge, rollups, master key file-only, other recommendations | Accepted | [ADR-015](adr/ADR-015-m0-5-spec-decisions.md) |
 
+| D-019 | SPEC-005 OpenAPI v0 approved; OQ-1…16 accepted (step-up not available to API tokens, `auth.viewer_export`, single-site guard) | Accepted | [ADR-016](adr/ADR-016-spec-005-decisions.md) |
+
 Material decisions require an ADR in `adr/` documenting context, options, decision, consequences and status.

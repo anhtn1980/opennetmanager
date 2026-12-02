@@ -3,22 +3,23 @@
 **Updated:** 2026-12-02 (coordinator session; branch `claude/m0.5-decisions`)
 
 ## Status
-M0.5 Design hardening: 4 of 5 specs are approved and merged (SPEC-001…004). The repository still contains documentation and contracts only (proto and JSON schemas), with no application code.
+M0.5 Design hardening is complete: SPEC-001…005 are approved and merged (PRs #2–#5, #7). The repository still contains documentation and contracts only (proto and JSON schemas), with no application code.
 
 ## Done in this session
 - Design review, PRD, ADR-001…014, agent workflow and license (PR #1).
 - SPEC-001…004 were written by 4 parallel agent sessions, cross-reviewed by the coordinator (alignment rules C1–C16), revised, approved by the owner and merged (PRs #2–#5).
+- SPEC-005 (OpenAPI v0) was written by a fifth session and approved. ADR-016 records its decisions, and SPEC-001 revision 3 added the columns the API needs.
 - ADR-015 records the owner decisions A–F. ADR-004/005/008/009 are amended. PRD §4 retention is updated. The specs index is at `docs/specs/README.md`. `DATABASE_SCHEMA.md` is marked superseded.
 
 ## In progress
 Nothing.
 
 ## Next
-SPEC-005 OpenAPI v0, then the M1 task cards (see `docs/project-management/NEXT_ACTIONS.md`).
+Create the M1 task cards (Planner role), then start M1 implementation (see `docs/project-management/NEXT_ACTIONS.md`).
 
 ## Awaiting owner
 - Turn on GitHub private vulnerability reporting (SPEC-004 Q11).
-- G1 review of SPEC-005 once it is written.
+- Review of the M1 task-card plan.
 
 ## Notes and traps
 - The plugin host is **M4**, not M2. M2 uses the built-in SNMP collector, which must emit the SPEC-003 `Identifier`/observation shapes.

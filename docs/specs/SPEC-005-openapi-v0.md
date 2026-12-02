@@ -1,6 +1,6 @@
 # SPEC-005: OpenAPI v0 (`api/openapi.yaml`)
 
-- **Status:** In review (G1)
+- **Status:** Approved (G1, owner, 2026-12-02). Open-question recommendations accepted — see [ADR-016](../change-management/adr/ADR-016-spec-005-decisions.md).
 - **Author (role):** Architect agent
 - **Approver:** Owner/engineer (G1: OpenAPI contract, auth/RBAC rules)
 - **Related ADRs / PRD sections:** ADR-007 (contract-first OpenAPI 3.1, REST + SSE), ADR-008 + amendment (auth, RBAC, vault), ADR-012 (site/collector), ADR-013 (identity), ADR-015 (decisions A–F, C1–C16); PRD §2 (personas), §5 (capability map), §6 (NFRs); SPEC-001 (tables), SPEC-002 §3.6–§3.9 and §4.2 (identity API), SPEC-004 §4 (contract requirements) and SEC-001, 004–007, 010, 011, 018, 019, 023, 024, 030–035, 051, 057, 062.
@@ -349,7 +349,7 @@ The permission list in the ruleset duplicates `x-onm-permission-catalogue`. Card
 
 ### 4.7 Database changes this API needs
 
-None are made here (file ownership). They are listed as OQ-1 for a SPEC-001 revision before cards DB-04/07/10/13 start.
+None are made in this spec. They were added to SPEC-001 revision 3 on 2026-12-02 (OQ-1 resolved).
 
 ### 4.8 Reserved paths (M3+; not in the YAML)
 
