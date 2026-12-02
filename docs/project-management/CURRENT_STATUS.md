@@ -1,11 +1,12 @@
 # Current Status
 
 **As of:** 2026-12-02
-**Phase:** M0.5 complete — ready to plan M1
+**Phase:** M1 planned — ready to implement (wave 0)
 **Work mode:** Specs; no implementation yet
 **Repository:** `anhtn1980/opennetmanager`
 
 ## Completed
+- M1 plan merged (PR #9): 50 cards, 9 waves, 25 G0 and 25 G1; 50 GitHub issues (#10–#59) and 28 labels created; ADR-017 accepted.
 - M0 documentation foundation.
 - Design review 2026-12, PRD v0.1, ADR-001…015, agent workflow, roadmap v2, Apache-2.0 `LICENSE`/`NOTICE`.
 - **Specs approved at G1 (2026-12-02), merged as PRs #2–#5 and #7:**
@@ -30,4 +31,4 @@
 No application code, CI, database, plugins or UI.
 
 ## Current instruction
-Create the M1 task cards (Planner role) from SPEC-001…005, then start M1 implementation in parallel under the file-ownership rules.
+Start M1 wave 0 (CARD-M1-01, issue #10), then wave 1 (CARD-M1-02…11 and 17; issues #11–#20 and #26) with 4–6 implementer agents at a time. M1 plan: [M1_PLAN.md](../plans/m1/M1_PLAN.md); decisions: [ADR-017](../change-management/adr/ADR-017-m1-implementation-decisions.md). 50 issues exist (#10–#59, card N = issue #(N+9)).
