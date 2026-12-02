@@ -45,7 +45,10 @@ message Provenance {
   // "GET /api/v1/system". Free text, no secrets.
   string source_detail = 5;
   // Time at which the plugin read the data from the device (plugin clock,
-  // UTC). The core rejects values more than 5 minutes in the future.
+  // UTC). If it is more than 5 minutes after the time the collector received
+  // it, the collector clamps it to the receive time and flags "clock_skew"
+  // (the observation is kept). For live plugin calls it must also not be
+  // earlier than call start minus 5 minutes.
   google.protobuf.Timestamp observed_at = 6;
   // Confidence in [0.0, 1.0]. 1.0 = read directly from an authoritative
   // device table; lower values = inferred or parsed heuristically.
@@ -60,36 +63,79 @@ message Provenance {
   string target_address = 12;
 }
 
-// Identifier evidence for device reconciliation (ADR-013, detailed in SPEC-002).
-// Assumption: SPEC-002 consumes this list and owns the weights; this protocol
-// only transports the raw identifiers.
+// How the reporting source relates to the device an identifier/observation is
+// about (SPEC-002). Reconciliation weighs evidence by party.
+enum Party {
+  PARTY_UNSPECIFIED = 0;
+  // The device reports about itself (direct poll of the call's target).
+  PARTY_FIRST = 1;
+  // A manager reports about a device it manages (controller / cloud API, e.g.
+  // a UniFi controller reporting an adopted switch).
+  PARTY_DELEGATED = 2;
+  // A peer reports what it sees of another device (LLDP/CDP remote, ARP, FDB).
+  PARTY_THIRD = 3;
+}
+
+// Which physical component a serial number belongs to (KIND_SERIAL only).
+enum SerialComponent {
+  SERIAL_COMPONENT_UNSPECIFIED = 0;
+  SERIAL_COMPONENT_CHASSIS = 1;
+  SERIAL_COMPONENT_STACK_MEMBER = 2;
+  SERIAL_COMPONENT_MODULE = 3;
+}
+
+// Identifier evidence for device reconciliation (ADR-013). The kinds are the
+// SPEC-002 identifier catalogue (K1-K11); SPEC-002 owns weights and thresholds.
+// Plugins only transport raw identifiers: they never decide identity and never
+// send core device IDs.
 message Identifier {
   enum Kind {
     KIND_UNSPECIFIED = 0;
-    KIND_CHASSIS_SERIAL = 1;     // vendor chassis / system serial number
-    KIND_LLDP_CHASSIS_ID = 2;    // LLDP chassis ID; see chassis_id_subtype
-    KIND_SYS_OBJECT_ID = 3;      // SNMP sysObjectID
-    KIND_SYS_NAME = 4;           // SNMP sysName / hostname
-    KIND_BASE_MAC = 5;           // bridge base MAC / system MAC
-    KIND_INTERFACE_MAC = 6;      // MAC of an interface
-    KIND_MANAGEMENT_IP = 7;      // weak, never sufficient alone (ADR-013)
-    KIND_VENDOR_DEVICE_ID = 8;   // vendor cloud/controller device UUID
-    KIND_MODULE_SERIAL = 9;      // serial of a stack member / module
+    KIND_SERIAL = 1;            // "serial": vendor serial number; component is REQUIRED
+    KIND_LLDP_CHASSIS_ID = 2;   // "lldp_chassis_id": subtype is REQUIRED (IEEE 802.1AB 1..7)
+    KIND_SYS_OBJECT_ID = 3;     // "sys_object_id": SNMP sysObjectID
+    KIND_SYS_NAME = 4;          // "sys_name": SNMP sysName / hostname
+    KIND_BASE_MAC = 5;          // "base_mac": bridge base MAC / system MAC
+    KIND_INTERFACE_MAC = 6;     // "interface_mac": MAC of an interface of the device
+    KIND_MGMT_IP = 7;           // "mgmt_ip": weak, never sufficient alone (ADR-013)
+    KIND_VENDOR_API_ID = 8;     // "vendor_api_id": controller/cloud device ID; namespace is REQUIRED
+    KIND_SNMP_ENGINE_ID = 10;   // "snmp_engine_id": SNMPv3 snmpEngineID, hex-encoded
+    KIND_ENDPOINT_MAC = 11;     // "endpoint_mac": MAC of an endpoint (host) seen via ARP/FDB/clients
+
+    // 9 was KIND_MODULE_SERIAL in the first draft; now KIND_SERIAL + component.
+    reserved 9;
+    reserved "KIND_MODULE_SERIAL";
   }
   Kind kind = 1;
   string value = 2;
-  // For KIND_LLDP_CHASSIS_ID: LLDP chassis ID subtype (IEEE 802.1AB, 1..7).
-  uint32 chassis_id_subtype = 3;
+  // KIND_LLDP_CHASSIS_ID: LLDP chassis ID subtype (1..7). 0 otherwise.
+  uint32 subtype = 3;
+  // KIND_VENDOR_API_ID: "<plugin_id>/<controller_instance_id>/<id_type>",
+  // e.g. "com.example.unifi/site-default-1/device_id". Empty otherwise.
+  string namespace = 4;
+  // Unset = inherit Observation.party.
+  Party party = 5;
+  // KIND_SERIAL: which component the serial belongs to.
+  SerialComponent component = 6;
 }
 
-// One normalized observation. The core assigns the persistent observation ID.
+// One normalized observation, one per record on the wire. The collector
+// process (built-in or remote) groups them at ingest per (call, subject
+// device, body type) into one stored observation row and assigns that row a
+// UUIDv7; plugins never assign persistent IDs (SPEC-003 section 3.5.1).
 message Observation {
   Provenance provenance = 1;
-  // Identifiers of the device the observation is ABOUT (the target device for
-  // all body types; neighbor remote identifiers live inside NeighborObservation).
-  repeated Identifier identifiers = 2;
+  // Identifiers of the device the observation is ABOUT. Empty = the call's
+  // target. Observations about the target SHOULD still carry its identifiers
+  // (inventory.read MUST) so reconciliation has evidence. Controller plugins
+  // set it to the managed device (party = DELEGATED). Neighbor remote
+  // identifiers stay inside NeighborObservation.
+  repeated Identifier subject = 2;
   // Monotonic sequence number within one Collect call, starting at 1.
   uint64 sequence = 3;
+  // Relationship of the source to the subject. Unset = PARTY_FIRST when
+  // subject is empty or the subject is the target; REQUIRED otherwise.
+  Party party = 4;
 
   oneof body {
     DeviceObservation device = 10;        // inventory.read
@@ -101,6 +147,7 @@ message Observation {
     ArpEntry arp_entry = 16;              // arp.read
     MetricBatch metrics = 17;             // metrics.read
     ConfigChunk config_chunk = 18;        // config.read
+    ClientSighting client_sighting = 19;  // clients.read
   }
 }
 
@@ -206,17 +253,27 @@ message InterfaceObservation {
   bool is_lag_member = 13;
 
   VlanMode vlan_mode = 14;
-  uint32 access_vlan = 15;
-  uint32 native_vlan = 16;
-  repeated uint32 trunk_vlans = 17;
+  // Untagged VLAN (PVID): the access VLAN on access ports, the native VLAN on
+  // trunks. 0 = none/unknown.
+  uint32 native_vid = 16;
+  // Tagged VLANs carried on a trunk (expanded list, no ranges).
+  repeated uint32 tagged_vids = 17;
+  // Voice VLAN, if configured. 0 = none.
+  uint32 voice_vid = 19;
 
   repeated InterfaceAddress addresses = 18;
+
+  // 15 was access_vlan in the first draft; merged into native_vid.
+  reserved 15;
+  reserved "access_vlan";
 }
 
 message InterfaceAddress {
   string address = 1;
   uint32 prefix_length = 2;
-  string vrf = 3;  // empty = global/default
+  // VRF name. The default/global routing table is the string "global"
+  // (the SDK fills it in when empty).
+  string vrf = 3;
   bool secondary = 4;
 }
 
@@ -276,14 +333,46 @@ message ArpEntry {
     ENTRY_TYPE_DYNAMIC = 1;
     ENTRY_TYPE_STATIC = 2;
     ENTRY_TYPE_LOCAL = 3;    // the device's own address
-    ENTRY_TYPE_INVALID = 4;  // incomplete / failed resolution
+    // Incomplete / failed resolution. Kept on the wire for diagnostics;
+    // the core drops these entries at ingest (never stored as sightings).
+    ENTRY_TYPE_INVALID = 4;
   }
   string ip_address = 1;     // IPv4 (ARP) or IPv6 (neighbour discovery)
   string mac_address = 2;
   InterfaceRef interface = 3;
-  string vrf = 4;
+  string vrf = 4;            // "global" for the default table
   EntryType entry_type = 5;
   google.protobuf.Duration age = 6;
+}
+
+// ---------------------------------------------------------------------------
+// clients.read (controller plugins, M4)
+// ---------------------------------------------------------------------------
+
+// An endpoint (client) seen by a controller, e.g. a wireless client on an AP
+// or a wired host on a managed switch port. The call's target is the
+// controller; Observation.subject stays empty (the controller reports what it
+// sees) and the device the client is attached to is in attached_device.
+// The endpoint itself is keyed by mac_address (identifier kind endpoint_mac).
+message ClientSighting {
+  enum ConnectionType {
+    CONNECTION_TYPE_UNSPECIFIED = 0;
+    CONNECTION_TYPE_WIRED = 1;
+    CONNECTION_TYPE_WIRELESS = 2;
+  }
+  string mac_address = 1;
+  repeated string ip_addresses = 2;
+  // Host name as reported (DHCP/mDNS/controller alias). A hint only.
+  string hostname_hint = 3;
+  // Identifiers of the device (AP/switch) the client is attached to, with
+  // party = PARTY_DELEGATED (e.g. vendor_api_id with namespace, base_mac).
+  repeated Identifier attached_device = 4;
+  // Wired: switch port on attached_device. Wireless: the radio/VAP if known.
+  InterfaceRef interface = 5;
+  string ssid = 6;          // wireless only
+  uint32 vlan_id = 7;       // 0 = unknown
+  ConnectionType connection_type = 8;
+  google.protobuf.Timestamp last_seen = 9;
 }
 
 // ---------------------------------------------------------------------------

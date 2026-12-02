@@ -140,6 +140,14 @@
         "internet_access": {
           "const": false,
           "description": "Plugins never need Internet access in v1. Reserved for future use; must be false if present."
+        },
+        "ssh_command_allowlist": {
+          "type": "array",
+          "description": "Exact CLI commands the plugin may send over SSH (compared after collapsing whitespace; no wildcards). Include paging-off and enable commands. Required when the plugin declares config.read and uses SSH (SPEC-004 SEC-071). The SDK SSH helper refuses any other command and any configuration-mode command.",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/sshCommand" }
         }
       }
     },
@@ -187,7 +195,39 @@
       "items": { "type": "string", "pattern": "^fixtures/[A-Za-z0-9._/-]+$" }
     }
   },
+  "allOf": [
+    {
+      "description": "config.read over SSH requires an SSH command allow-list (SEC-071).",
+      "if": {
+        "required": ["capabilities", "permissions"],
+        "properties": {
+          "capabilities": { "contains": { "const": "config.read" } },
+          "permissions": {
+            "required": ["network"],
+            "properties": {
+              "network": {
+                "contains": { "required": ["protocol"], "properties": { "protocol": { "const": "ssh" } } }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": { "permissions": { "required": ["ssh_command_allowlist"] } }
+      }
+    }
+  ],
   "$defs": {
+    "sshCommand": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[ -~]+$",
+      "description": "Printable ASCII, one command. Configuration-mode and state-changing verbs are rejected.",
+      "not": {
+        "pattern": "^\\s*([Cc][Oo][Nn][Ff]([Ii][Gg]([Uu][Rr][Ee])?)?|[Ww][Rr][Ii][Tt][Ee]|[Cc][Oo][Pp][Yy]|[Rr][Ee][Ll][Oo][Aa][Dd]|[Ee][Rr][Aa][Ss][Ee]|[Dd][Ee][Ll][Ee][Tt][Ee]|[Cc][Ll][Ee][Aa][Rr]|[Rr][Ee][Ss][Ee][Tt]|[Cc][Oo][Mm][Mm][Ii][Tt])(\\s|$)"
+      }
+    },
     "semver": {
       "type": "string",
       "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$"
@@ -201,7 +241,8 @@
         "fdb.read",
         "arp.read",
         "metrics.read",
-        "config.read"
+        "config.read",
+        "clients.read"
       ],
       "not": { "type": "string", "pattern": "\\.write$" }
     },

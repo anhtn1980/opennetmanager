@@ -44,8 +44,9 @@ enum Capability {
   CAPABILITY_ARP_READ = 5;         // "arp.read": ARP / IPv6 ND cache
   CAPABILITY_METRICS_READ = 6;     // "metrics.read": counters and gauges
   CAPABILITY_CONFIG_READ = 7;      // "config.read": configuration snapshot (ADR-011)
+  CAPABILITY_CLIENTS_READ = 8;     // "clients.read": endpoints seen by a controller (M4)
 
-  // 8-99: future read capabilities (additive, minor version bump).
+  // 9-99: future read capabilities (additive, minor version bump).
   // 100-199: reserved for write capabilities (M6+, G2 decision required).
   reserved 100 to 199;
 }
@@ -65,8 +66,10 @@ message Target {
   // Optional port override. 0 means the protocol default.
   uint32 port = 2;
 
-  // Opaque core identifier of the device when already known
-  // (assumption: SPEC-001 device_id is a UUID string). Empty during discovery.
+  // Opaque core identifier of the device when already known (UUID string,
+  // SPEC-001). Empty during discovery. Informational for logs only: plugins
+  // MUST NOT echo it into observations (identity is decided by the core from
+  // Identifier evidence, SPEC-002).
   string device_id = 3;
 
   // Hints from earlier observations. Informational only.

@@ -6,8 +6,10 @@
 // Roles: the plugin process is the gRPC SERVER; the core (onm-server or
 // onm-collector) is the gRPC CLIENT. Transport is a Unix domain socket
 // (Linux/macOS) or a named pipe (Windows) created by the plugin after the
-// launch handshake (SPEC-003 section 3.1). Every call carries the metadata
-// header "onm-session-token" (per-launch secret) and "onm-call-id".
+// launch handshake (SPEC-003 section 3.1). From M4 plugins run in the separate
+// onm-plugins container and the socket lives on a volume shared with the core
+// (SPEC-003 section 3.2). Every call carries the metadata header
+// "onm-session-token" (per-launch secret) and "onm-call-id".
 
 syntax = "proto3";
 
@@ -174,6 +176,8 @@ message CollectOptions {
   // metrics.read / interfaces.read: restrict to these interfaces; empty = all.
   repeated InterfaceRef interfaces = 2;
   // config.read: which configs to fetch ("running", "startup"); empty = "running".
+  // Over SSH, only commands in the manifest "permissions.ssh_command_allowlist"
+  // may be sent; the SDK SSH helper enforces this and refuses configuration mode.
   repeated string config_kinds = 3;
   // Upper bound on observations the core accepts for this call. The plugin
   // SHOULD stop and report a RESOURCE_EXHAUSTED issue when it is reached.

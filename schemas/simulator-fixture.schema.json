@@ -126,7 +126,7 @@
       "description": "Golden normalized observations per capability (proto3 JSON mapping of a list of Observation).",
       "minProperties": 1,
       "propertyNames": {
-        "enum": ["inventory.read", "interfaces.read", "neighbors.read", "fdb.read", "arp.read", "metrics.read", "config.read"]
+        "enum": ["inventory.read", "interfaces.read", "neighbors.read", "fdb.read", "arp.read", "metrics.read", "config.read", "clients.read"]
       },
       "additionalProperties": {
         "type": "object",
