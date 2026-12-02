@@ -1,9 +1,9 @@
 # Project Handover
 
-**Updated:** 2026-12-02 (coordinator session; branch `claude/m0.5-decisions`)
+**Updated:** 2026-12-02 (coordinator session; branch `claude/m1-plan-close`)
 
 ## Status
-M0.5 Design hardening is complete: SPEC-001…005 are approved and merged (PRs #2–#5, #7). The repository still contains documentation and contracts only (proto and JSON schemas), with no application code.
+M0.5 is complete and the M1 plan is approved and merged (PR #9): 50 task cards in 9 waves, GitHub issues #10–#59, ADR-017. The repository still contains documentation and contracts only, with no application code.
 
 ## Done in this session
 - Design review, PRD, ADR-001…014, agent workflow and license (PR #1).
@@ -15,11 +15,11 @@ M0.5 Design hardening is complete: SPEC-001…005 are approved and merged (PRs #
 Nothing.
 
 ## Next
-Create the M1 task cards (Planner role), then start M1 implementation (see `docs/project-management/NEXT_ACTIONS.md`).
+Start M1 wave 0: CARD-M1-01 (issue #10), then wave 1 (see `docs/project-management/NEXT_ACTIONS.md`).
 
 ## Awaiting owner
 - Turn on GitHub private vulnerability reporting (SPEC-004 Q11).
-- Review of the M1 task-card plan.
+- Branch protection on `main` once CARD-M1-02 merges; review of G1 cards as they arrive.
 
 ## Notes and traps
 - The plugin host is **M4**, not M2. M2 uses the built-in SNMP collector, which must emit the SPEC-003 `Identifier`/observation shapes.

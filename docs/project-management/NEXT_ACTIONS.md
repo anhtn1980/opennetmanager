@@ -1,12 +1,14 @@
 # Next Actions
 
-**Current state: M0.5 complete (SPEC-001…005 approved).** Process: [AGENT_WORKFLOW.md](../development/AGENT_WORKFLOW.md).
+**Current state: M1 plan approved (ADR-017); implementation not started.** Process: [AGENT_WORKFLOW.md](../development/AGENT_WORKFLOW.md). Plan: [M1_PLAN.md](../plans/m1/M1_PLAN.md). Issues #10–#59 (CARD-M1-NN = issue #(NN+9)).
 
 ## Owner
-1. Turn on GitHub private vulnerability reporting for the repository (SPEC-004 Q11; a repository setting).
-2. Review the M1 task-card plan when the Planner publishes it (gate G1 for the plan; the cards themselves are G0 unless they touch G1 areas).
+1. Enable GitHub private vulnerability reporting (SPEC-004 Q11; a repository setting).
+2. After CARD-M1-02 merges, set branch protection on `main` with the required checks from `docs/development/CI.md`.
+3. Review G1 cards as they arrive; migration cards 13, 23 and 24 are reviewed as one batch (OQ-M1-07).
 
 ## Agents
-3. **Planner:** create the M1 task cards (GitHub issues) from SPEC-001 §9, SPEC-003 §9 (M1-relevant parts), SPEC-004 §9 and SPEC-005 §9. Use `TASK_CARD_TEMPLATE.md`. Every card lists its owned paths, and no two parallel cards share a path. Contracts come first: migrations index, `api/openapi.yaml` and `proto/` are already merged and are read-only references for implementers.
-4. **Implementers:** start M1 (walking skeleton) in parallel, one card per branch. Cards that touch authentication, RBAC, sessions, vault or crypto are G1 and must cite `SEC-NNN` (SEC-088).
-5. Add `buf`, OpenAPI lint (Redocly + Spectral), `govulncheck`, license and secret scans, and the multi-arch build to CI as early M1 cards.
+4. **Implementer:** CARD-M1-01 (repository skeleton, issue #10), the only wave-0 card and the start of the critical path.
+5. **Implementers, wave 1 (4–6 at a time):** CARD-M1-04 (critical path), 02, 05, 06, 07, 08, 09, 10, 11, 17, then 03.
+6. Every G1 card cites `SEC-NNN` (SEC-088). Cards write changelog fragments in `docs/change-management/unreleased/`; no card edits shared files outside its ownership list.
+7. **Reporter:** fold fragments into CHANGELOG, CURRENT_STATUS and HANDOVER after each wave.

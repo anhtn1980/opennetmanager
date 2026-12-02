@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-02 — M1 plan approved
+- Merged the M1 plan (`docs/plans/m1/`: 50 task cards, 9 waves, ownership map) (PR #9). Created 28 labels and issues #10–#59 (CARD-M1-01…50).
+- Added ADR-017 (OQ-M1-01…18 accepted as recommended).
+
 ## 2026-12-02 — M0.5 complete
 - Merged SPEC-005 (OpenAPI v0: `api/openapi.yaml`, `api/.spectral.yaml`) (PR #7). Added ADR-016 (SPEC-005 decisions).
 - SPEC-001 revision 3: `user_session.step_up_at`, `api_token.last_used_ip`, `job_run.cancel_requested_at`, `discovery_scope.allow_snmp_v2c`/`public_ranges_acknowledged`/`attestation_version`, `identity_operation.reason` and the `api_idempotency` table.
