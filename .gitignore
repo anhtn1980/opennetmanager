@@ -1,0 +1,27 @@
+# Build output
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+coverage.*
+
+# Environment and secrets (never commit credentials; see AGENTS.md)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Tooling
+node_modules/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local Claude Code worktrees and settings
+.claude/worktrees/
+.claude/settings.local.json
