@@ -1,0 +1,49 @@
+# Dependency licence policy (SPEC-004 SEC-080; AGENT_WORKFLOW §3), enforced by
+# tools/licenses/check.
+allow:
+  - MIT
+  - BSD-2-Clause
+  - BSD-3-Clause
+  - Apache-2.0
+  - ISC
+  - MPL-2.0 # file-level copyleft
+  - 0BSD
+
+# Anything outside "allow" fails the build. An exception needs G1 owner approval,
+# recorded here with every field filled in:
+#
+#   - ecosystem: go              # go or npm
+#     package: example.com/pkg   # Go package path or npm package name
+#     license: LicenseRef        # exactly as the scanner reports it
+#     reason: why it is needed
+#     approval: link to the G1 approval
+exceptions: []
+
+# Development and CI tools that are run but never linked into or shipped with the
+# product. An npm entry applies only while the lockfile marks the package as a
+# development dependency; it never excuses a production dependency.
+tools_only:
+  - name: golangci-lint
+    license: GPL-3.0
+    reason: CI linter binary (ADR-017, OQ-M1-14)
+  - name: goimports
+    license: BSD-3-Clause
+    reason: formatter (make/go.mk)
+  - name: govulncheck
+    license: BSD-3-Clause
+    reason: vulnerability scanner (make/security.mk)
+  - name: osv-scanner
+    license: Apache-2.0
+    reason: vulnerability scanner (make/security.mk)
+  - name: go-licenses
+    license: Apache-2.0
+    reason: licence scanner (make/security.mk)
+  - name: gitleaks
+    license: MIT
+    reason: secret scanner (make/security.mk)
+  - name: license-checker
+    license: BSD-3-Clause
+    reason: npm licence scanner (tools/licenses/package.json)
+  - name: tools/apigen
+    license: not scanned
+    reason: API code generators and linters with their own go.mod and package.json (CARD-M1-05)

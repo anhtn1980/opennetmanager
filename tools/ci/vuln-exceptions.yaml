@@ -1,0 +1,11 @@
+# Accepted vulnerability findings (SPEC-004 SEC-080), read by tools/ci/vulngate.
+# Adding or renewing an entry is a reviewed decision; fix the dependency instead
+# whenever a fixed version exists. Every field is required, and the scan fails
+# once an entry has expired.
+#
+# exceptions:
+#   - id: GHSA-xxxx-xxxx-xxxx    # any ID or alias of the finding
+#     package: name              # Go module path or npm package name
+#     reason: why it is acceptable for now, with an issue or PR link
+#     expires: 2027-01-31        # last valid day
+exceptions: []

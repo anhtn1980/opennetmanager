@@ -1,0 +1,9 @@
+{
+  "name": "onm-licenses",
+  "private": true,
+  "description": "Pinned npm licence checker (CARD-M1-07). Development tool, not shipped.",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "license-checker": "25.0.1"
+  }
+}

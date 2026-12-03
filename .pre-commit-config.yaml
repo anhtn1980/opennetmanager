@@ -1,0 +1,8 @@
+# Optional local hook (CARD-M1-07; SPEC-004 SEC-085): `pre-commit install`.
+# CI runs the same scan whether or not the hook is installed. The revision is the
+# commit of gitleaks v8.30.1 (see make/security.mk).
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # v8.30.1
+    hooks:
+      - id: gitleaks
