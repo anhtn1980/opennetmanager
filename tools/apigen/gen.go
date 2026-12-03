@@ -396,6 +396,7 @@ package gen
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -437,6 +438,19 @@ func TestRoutesMatchSpec(t *testing.T) {
 	}
 	if len(mux.routes) != operations {
 		t.Errorf("registered %d routes, spec has %d operations", len(mux.routes), operations)
+	}
+}
+
+// RFC 7396: a handler must tell an absent member from null.
+func TestMergePatchKeepsNull(t *testing.T) {
+	for body, want := range map[string]string{` + "`" + `{}` + "`" + `: "", ` + "`" + `{"email":null}` + "`" + `: "null", ` + "`" + `{"email":"a@example.net"}` + "`" + `: ` + "`" + `"a@example.net"` + "`" + `} {
+		var patch auth.MeUpdate
+		if err := json.Unmarshal([]byte(body), &patch); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(patch.Email); got != want {
+			t.Errorf("%s: email = %q, want %q", body, got, want)
+		}
 	}
 }
 
