@@ -1,0 +1,2 @@
+### Added
+- Structured logging and redaction (CARD-M1-10): `internal/logging` (JSON-only `log/slog` logger with `correlation_id`, `request_id` and `component` from the context, `LogPanic` helper), `internal/redact` (key-based and pattern-based redaction: `String`, `Redact`, `RedactJSON`) and the canary-secret test harness `test/canary` for log buffers, HTTP responses and `pg_dump --data-only` output (SEC-044).
