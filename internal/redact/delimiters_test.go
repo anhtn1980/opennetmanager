@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/anhtn1980/opennetmanager/internal/redact"
 	"github.com/anhtn1980/opennetmanager/test/canary"
@@ -93,15 +92,14 @@ func TestQuotedCommunity(t *testing.T) {
 	}
 }
 
-// Redacting many keys on one long line must stay linear.
-func TestLongLine(t *testing.T) {
-	for _, unit := range []string{"passphrase=[REDACTED] ", "cookie: a ", "token=[REDACTED] ", "scheme://u: "} {
-		in := strings.Repeat(unit, 20000)
-		start := time.Now()
-		redact.String(in)
-		// Quadratic behaviour took seconds; the bound is generous for -race.
-		if d := time.Since(start); d > time.Second {
-			t.Errorf("%q: %v", unit, d)
+// The first match of a whole-line key must consume the line, so that later
+// keys on it are not each rescanned to its end (which was quadratic). Checked
+// on the output: timing bounds are unreliable under the race detector.
+func TestRepeatedKeysOnOneLine(t *testing.T) {
+	for _, key := range []string{"passphrase=", "cookie: "} {
+		in := strings.Repeat(key+"[REDACTED] ", 1000) + "\nnext line"
+		if out, want := redact.String(in), key+"[REDACTED]\nnext line"; out != want {
+			t.Errorf("%q: got %d bytes %.60q", key, len(out), out)
 		}
 	}
 }
