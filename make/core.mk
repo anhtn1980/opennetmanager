@@ -2,6 +2,7 @@
 # defined in the top-level Makefile.
 
 GO      ?= go
+GOFMT   ?= gofmt
 BIN_DIR ?= bin
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
@@ -18,8 +19,14 @@ BUILD_TARGETS         += core-build
 
 .PHONY: core-fmt-check core-vet core-test-unit core-test-contract core-test-integration core-build
 
+# Checks tracked and untracked-but-not-ignored files only, so agent worktrees and
+# node_modules are skipped. Files deleted but not yet staged are filtered out.
 core-fmt-check:
-	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "gofmt needed for:"; echo "$$out"; exit 1; fi
+	@list="$$(git ls-files -co --exclude-standard -- '*.go')" || exit 1; \
+	files=""; for f in $$list; do if [ -f "$$f" ]; then files="$$files $$f"; fi; done; \
+	if [ -z "$$files" ]; then exit 0; fi; \
+	out="$$($(GOFMT) -l $$files)" || exit 1; \
+	if [ -n "$$out" ]; then echo "gofmt needed for:"; echo "$$out"; exit 1; fi
 
 core-vet:
 	$(GO) vet ./...

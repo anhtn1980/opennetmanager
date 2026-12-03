@@ -11,6 +11,7 @@ Written by CARD-M1-01. The authoritative rationale is [M1_PLAN §2 and §5](../p
 | `api/` | OpenAPI contract (`api/openapi.yaml`, owned by the Architect). |
 | `proto/` | gRPC plugin contract (owned by the Architect). |
 | `web/` | React/TypeScript UI. |
+| `gen/` | Code generated from `proto/` (CARD-M1-06). Never edited by hand. |
 | `sdk/` | Plugin SDK (reserved). |
 | `deploy/` | Docker, compose and runbooks. |
 | `tools/` | Developer and CI tools (`modlint`, `apigen`, ...). |
@@ -18,6 +19,7 @@ Written by CARD-M1-01. The authoritative rationale is [M1_PLAN §2 and §5](../p
 | `testdata/` | Synthetic fixtures only (RFC 5737/3849 addresses, RFC 7042 MACs, `example.net`, enterprise OID 32473). |
 | `docs/` | Specs, ADRs, plans, status and handover. |
 | `make/` | Make fragments (see below). |
+| `.github/workflows/` | CI, one workflow file per concern. |
 
 Directories are created by the card that first needs them, not in advance.
 
@@ -28,7 +30,11 @@ Every path has exactly one owning card (M1_PLAN §5). Do not edit a file you do 
 - `go.mod` / `go.sum`: changed only by `go mod tidy` as a result of your own imports; on a rebase conflict re-run `go mod tidy`, never hand-merge. New direct dependencies must be on the allow-list (M1_PLAN §14).
 - `web/package*.json`: same rule with `npm install`.
 - CHANGELOG, `CURRENT_STATUS`, `NEXT_ACTIONS`, `HANDOVER`, ADRs, specs, `api/openapi.yaml`, `proto/`: Reporter/Architect only.
-- Generated code is never edited by hand; `make gen` regenerates it and CI checks for drift.
+- Generated code (`internal/api/gen/`, `web/src/api/gen/`, `gen/`) is never edited by hand; `make gen` regenerates it and CI checks for drift.
+- `.github/workflows/`: one file per concern, each owned by one card (`ci-go` and `ci-integration` CARD-M1-02; `ci-api` 05; `ci-proto` 06; `ci-security` 07; `ci-web` 08; `ci-image` 45; `ci-compose` 46; `ci-runbook` 47; `ci-e2e` 48). Workflows only call `make` targets and run on every PR without `paths:` filters; required check names are listed in `docs/development/CI.md` (CARD-M1-02).
+- `internal/app/` (composition root): CARD-M1-30 owns `app.go`, `registry.go`, `deps.go` and `apptest/`; later cards add their own file that registers into the registry (`chain_*.go`, `startup_*.go`, `background_*.go`, `mount_<group>.go`).
+- Schema snapshots: one `internal/platform/db/schema/<table>.json` per table, owned by the card that creates the table.
+- Settings keys: `internal/platform/settings/` (CARD-M1-16) provides `Register`; each module registers its keys in its own file.
 - If a spec is wrong or silent, stop and report (AGENT_WORKFLOW §4.6); do not edit it to make code fit.
 
 ## Make fragment contract
@@ -54,6 +60,10 @@ Rules for a fragment `make/<concern>.mk`:
 2. Only appends with `+=` and defines its own prefixed targets (`<concern>-...`); never redefines an aggregate target or variable with `:=`.
 3. Declares its targets `.PHONY` unless they produce files.
 4. Workflows call `make` targets only, so new tests join CI by appending to a variable.
+
+## Shell requirement
+
+`make` needs a POSIX shell (`sh`, `date` and `git` on `PATH`). On Windows run it from Git Bash; from plain PowerShell or `cmd` without `sh`, `make check` and `make build` fail. On Windows `make build` writes `bin/onm-server` without an `.exe` suffix.
 
 ## Test layers
 

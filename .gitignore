@@ -4,7 +4,9 @@
 *.exe
 *.test
 *.out
-coverage.*
+coverage.out
+coverage.html
+*.coverprofile
 
 # Environment and secrets (never commit credentials; see AGENTS.md)
 .env
@@ -12,7 +14,7 @@ coverage.*
 !.env.example
 *.pem
 *.key
-secrets/
+/secrets/
 
 # Tooling
 node_modules/
