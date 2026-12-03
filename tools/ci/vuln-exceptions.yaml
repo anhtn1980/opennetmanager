@@ -1,11 +1,17 @@
 # Accepted vulnerability findings (SPEC-004 SEC-080), read by tools/ci/vulngate.
-# Adding or renewing an entry is a reviewed decision; fix the dependency instead
-# whenever a fixed version exists. Every field is required, and the scan fails
-# once an entry has expired.
+# Adding or renewing an entry needs G1 owner approval; fix the dependency instead
+# whenever a usable fixed version exists. Every field is required. The scan fails
+# once an entry has expired, and on an expiry more than 90 days ahead.
 #
 # exceptions:
 #   - id: GHSA-xxxx-xxxx-xxxx    # any ID or alias of the finding
 #     package: name              # Go module path or npm package name
-#     reason: why it is acceptable for now, with an issue or PR link
+#     reason: why it is acceptable for now
+#     approval: who accepted it, when, and a link
 #     expires: 2027-01-31        # last valid day
-exceptions: []
+exceptions:
+  - id: GHSA-qxc2-j82w-r537
+    package: "@faker-js/faker"
+    reason: dev-only Prism mock via postman-collection; no fixed 5.x, and 10.x breaks Prism
+    approval: G1, owner in chat 2026-12-03, relayed by the coordinating session; https://github.com/anhtn1980/opennetmanager/pull/77
+    expires: 2027-03-02

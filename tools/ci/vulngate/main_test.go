@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 const govuln = `
@@ -44,7 +45,7 @@ func load(t *testing.T) *report {
 func TestVerdicts(t *testing.T) {
 	r := load(t)
 	want := map[string]bool{
-		"m/moderate": false, "m/called": true, "m/uncalled": false,
+		"m/moderate": false, "m/called": true, "m/uncalled": true,
 		"high": true, "labelled": true, "malicious": true,
 	}
 	if len(r.findings) != len(want) {
@@ -55,29 +56,64 @@ func TestVerdicts(t *testing.T) {
 			t.Errorf("%s: blocking = %v (%s)", f.pkg, got, why)
 		}
 	}
-	if n := r.judge(nil, io.Discard); n != 4 {
-		t.Errorf("failing = %d, want 4", n)
+	if n := r.judge(nil, io.Discard); n != 5 {
+		t.Errorf("failing = %d, want 5", n)
 	}
 }
 
-func TestExceptions(t *testing.T) {
-	doc := "exceptions:\n- {id: GHSA-b, package: high, reason: r, expires: 2030-01-31}\n" +
-		"- {id: MAL-1, package: other, reason: r, expires: 2030-01-31}\n"
-	ex, err := loadExceptions([]byte(doc), "2030-01-31")
+// An advisory without a severity rating fails even when govulncheck evaluated it
+// and found no call: only an exception lets it pass.
+func TestUnratedUncalledGoAdvisoryFails(t *testing.T) {
+	var r report
+	in := `{"config":{}}
+{"osv":{"id":"GO-9"}}
+{"finding":{"osv":"GO-9","trace":[{"module":"m/uncalled"}]}}`
+	if err := r.readGovulncheck(strings.NewReader(in)); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.judge(nil, io.Discard); n != 1 {
+		t.Errorf("failing = %d, want 1", n)
+	}
+	if n := r.judge([]exception{{ID: "GO-9", Package: "m/uncalled"}}, io.Discard); n != 0 {
+		t.Errorf("failing with an exception = %d, want 0", n)
+	}
+}
+
+func day(t *testing.T, s string) time.Time {
+	t.Helper()
+	d, err := time.Parse(time.DateOnly, s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := load(t).judge(ex, io.Discard); n != 3 {
-		t.Errorf("failing = %d, want 3 (an exception covers only its own package)", n)
+	return d
+}
+
+func TestExceptions(t *testing.T) {
+	doc := "exceptions:\n- {id: GHSA-b, package: high, reason: r, approval: a, expires: 2030-01-31}\n" +
+		"- {id: MAL-1, package: other, reason: r, approval: a, expires: 2030-01-31}\n"
+	ex, err := loadExceptions([]byte(doc), day(t, "2030-01-31"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := load(t).judge(ex, io.Discard); n != 4 {
+		t.Errorf("failing = %d, want 4 (an exception covers only its own package)", n)
+	}
+	if _, err := loadExceptions([]byte(doc), day(t, "2029-11-02")); err != nil {
+		t.Errorf("90 days ahead: %v", err)
+	}
+	for name, today := range map[string]string{"expired": "2030-02-01", "91 days ahead": "2029-11-01"} {
+		if _, err := loadExceptions([]byte(doc), day(t, today)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 	for name, bad := range map[string]string{
-		"expired":       doc,
-		"no reason":     "exceptions:\n- {id: X, package: p, expires: 2031-01-01}\n",
-		"no expiry":     "exceptions:\n- {id: X, package: p, reason: r}\n",
-		"no package":    "exceptions:\n- {id: X, reason: r, expires: 2031-01-01}\n",
+		"no reason":     "exceptions:\n- {id: X, package: p, approval: a, expires: 2030-03-01}\n",
+		"no approval":   "exceptions:\n- {id: X, package: p, reason: r, expires: 2030-03-01}\n",
+		"no expiry":     "exceptions:\n- {id: X, package: p, reason: r, approval: a}\n",
+		"no package":    "exceptions:\n- {id: X, reason: r, approval: a, expires: 2030-03-01}\n",
 		"unknown field": "exceptions: []\nignore: all\n",
 	} {
-		if _, err := loadExceptions([]byte(bad), "2030-02-01"); err == nil {
+		if _, err := loadExceptions([]byte(bad), day(t, "2030-02-01")); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -88,8 +124,8 @@ func TestRepositoryExceptionsFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Expiry is enforced by the scan itself, not by the unit tests.
-	if _, err := loadExceptions(data, "0000-00-00"); err != nil {
+	// The dates are checked by the scan itself, not by the unit tests.
+	if _, err := parseExceptions(data); err != nil {
 		t.Fatal(err)
 	}
 }

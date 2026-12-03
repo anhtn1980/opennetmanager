@@ -22,7 +22,9 @@ type policy struct {
 	Exceptions []struct {
 		Ecosystem string `yaml:"ecosystem"`
 		Package   string `yaml:"package"`
+		Version   string `yaml:"version"` // exact, or "any" for Go
 		License   string `yaml:"license"`
+		DevOnly   bool   `yaml:"dev_only"`
 		Reason    string `yaml:"reason"`
 		Approval  string `yaml:"approval"`
 	} `yaml:"exceptions"`
@@ -44,8 +46,12 @@ func loadPolicy(data []byte) (*policy, error) {
 		return nil, errors.New("policy allows nothing")
 	}
 	for _, e := range p.Exceptions {
-		if e.Ecosystem == "" || e.Package == "" || e.License == "" || e.Reason == "" || e.Approval == "" {
-			return nil, fmt.Errorf("exception for %q needs ecosystem, package, license, reason and approval", e.Package)
+		if e.Ecosystem == "" || e.Package == "" || e.Version == "" || e.License == "" || e.Reason == "" || e.Approval == "" {
+			return nil, fmt.Errorf("exception for %q needs ecosystem, package, version, license, reason and approval", e.Package)
+		}
+		// go-licenses reports no versions; npm exceptions name one.
+		if (e.Ecosystem == "go") != (e.Version == "any") {
+			return nil, fmt.Errorf(`exception for %q: version must be "any" for go and exact for npm`, e.Package)
 		}
 	}
 	for _, t := range p.ToolsOnly {
@@ -113,7 +119,8 @@ func (p *policy) permitted(d dependency) (bool, string) {
 		return true, "allow"
 	}
 	for _, e := range p.Exceptions {
-		if e.Ecosystem == d.ecosystem && e.Package == d.name && e.License == d.license {
+		if e.Ecosystem == d.ecosystem && e.Package == d.name && e.License == d.license &&
+			(e.Version == "any" || e.Version == d.version) && (d.dev || !e.DevOnly) {
 			return true, "exception " + e.Approval
 		}
 	}

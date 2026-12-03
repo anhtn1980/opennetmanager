@@ -46,7 +46,8 @@ func TestExceptionsAndToolsOnly(t *testing.T) {
 	p, err := loadPolicy([]byte(`
 allow: [MIT]
 exceptions:
-  - {ecosystem: go, package: a, license: EPL-2.0, reason: r, approval: u}
+  - {ecosystem: go, package: a, version: any, license: EPL-2.0, reason: r, approval: u}
+  - {ecosystem: npm, package: b, version: 1.0.0, license: EPL-2.0, dev_only: true, reason: r, approval: u}
 tools_only:
   - {name: lint, license: GPL-3.0, reason: r}
 `))
@@ -54,17 +55,46 @@ tools_only:
 		t.Fatal(err)
 	}
 	deps := []dependency{
-		{ecosystem: "go", name: "a", license: "EPL-2.0"},                // excepted
-		{ecosystem: "npm", name: "a", license: "EPL-2.0"},               // other ecosystem
-		{ecosystem: "npm", name: "lint", license: "GPL-3.0", dev: true}, // dev tool
-		{ecosystem: "npm", name: "lint", license: "GPL-3.0"},            // shipped
-		{ecosystem: "go", name: "lint", license: "GPL-3.0"},             // linked
+		{ecosystem: "go", name: "a", license: "EPL-2.0"},                               // excepted
+		{ecosystem: "npm", name: "a", license: "EPL-2.0"},                              // other ecosystem
+		{ecosystem: "npm", name: "b", version: "1.0.0", license: "EPL-2.0", dev: true}, // excepted
+		{ecosystem: "npm", name: "b", version: "1.0.1", license: "EPL-2.0", dev: true}, // other version
+		{ecosystem: "npm", name: "b", version: "1.0.0", license: "EPL-2.0"},            // shipped
+		{ecosystem: "npm", name: "lint", license: "GPL-3.0", dev: true},                // dev tool
+		{ecosystem: "npm", name: "lint", license: "GPL-3.0"},                           // shipped
+		{ecosystem: "go", name: "lint", license: "GPL-3.0"},                            // linked
 	}
-	if n := p.judge(deps, io.Discard); n != 3 {
-		t.Errorf("failing = %d, want 3", n)
+	if n := p.judge(deps, io.Discard); n != 5 {
+		t.Errorf("failing = %d, want 5", n)
 	}
-	if _, err := loadPolicy([]byte("allow: [MIT]\nexceptions: [{ecosystem: go, package: a, license: X, reason: r}]\n")); err == nil {
-		t.Error("exception without approval accepted")
+	for name, bad := range map[string]string{
+		"no approval":       "{ecosystem: go, package: a, version: any, license: X, reason: r}",
+		"no version":        "{ecosystem: npm, package: a, license: X, reason: r, approval: u}",
+		"npm at any":        "{ecosystem: npm, package: a, version: any, license: X, reason: r, approval: u}",
+		"go with a version": "{ecosystem: go, package: a, version: v1.0.0, license: X, reason: r, approval: u}",
+	} {
+		if _, err := loadPolicy([]byte("allow: [MIT]\nexceptions: [" + bad + "]\n")); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// The approved BlueOak-1.0.0 exceptions cover exactly two development packages.
+func TestRepositoryBlueOakExceptions(t *testing.T) {
+	p := repositoryPolicy(t)
+	blue := func(name, version string, dev bool) dependency {
+		return dependency{ecosystem: "npm", name: name, version: version, license: "BlueOak-1.0.0", dev: dev}
+	}
+	ok := []dependency{blue("minimatch", "11.0.10", true), blue("@isaacs/nonrecursive-glob-match", "1.1.0", true)}
+	if n := p.judge(ok, io.Discard); n != 0 {
+		t.Errorf("approved packages: failing = %d", n)
+	}
+	bad := []dependency{
+		blue("minimatch", "11.0.11", true), blue("minimatch", "11.0.10", false),
+		blue("@isaacs/nonrecursive-glob-match", "1.1.0", false), blue("other", "1.0.0", true),
+	}
+	if n := p.judge(bad, io.Discard); n != len(bad) {
+		t.Errorf("unapproved packages: failing = %d, want %d", n, len(bad))
 	}
 }
 

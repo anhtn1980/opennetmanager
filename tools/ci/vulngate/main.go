@@ -3,10 +3,11 @@
 // vulnerability ID and alias. A finding fails when
 //
 //   - it is rated high or critical (CVSS >= 7.0, or labelled so), or
-//   - it has no severity (the Go vulnerability database publishes none) and
-//     govulncheck either sees our code calling it or never evaluated it,
+//   - it has no severity rating (the Go vulnerability database publishes none),
+//     whether or not our code calls it: it may well be high,
 //
-// unless an unexpired entry in the exceptions file covers it.
+// unless an unexpired entry in the exceptions file covers it. An entry needs an
+// approval and may not expire more than 90 days ahead.
 package main
 
 import (
@@ -25,7 +26,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const highScore = 7.0
+const (
+	highScore = 7.0
+	// maxExceptionDays caps how far ahead an exception may expire.
+	maxExceptionDays = 90
+)
 
 type finding struct {
 	ids       []string
@@ -37,10 +42,11 @@ type finding struct {
 }
 
 type exception struct {
-	ID      string `yaml:"id"`
-	Package string `yaml:"package"`
-	Reason  string `yaml:"reason"`
-	Expires string `yaml:"expires"` // YYYY-MM-DD, last valid day
+	ID       string `yaml:"id"`
+	Package  string `yaml:"package"`
+	Reason   string `yaml:"reason"`
+	Approval string `yaml:"approval"` // who accepted the finding, and where
+	Expires  string `yaml:"expires"`  // YYYY-MM-DD, last valid day
 }
 
 type report struct{ findings []*finding }
@@ -174,13 +180,15 @@ func (f *finding) blocking() (bool, string) {
 	case f.called:
 		return true, "unrated, called by our code"
 	case f.evaluated:
-		return false, "unrated, not called by our code"
+		return true, "unrated, not called by our code"
 	default:
 		return true, "unrated, reachability unknown"
 	}
 }
 
-func loadExceptions(data []byte, today string) ([]exception, error) {
+// parseExceptions reads the exceptions file and checks that every entry is
+// complete.
+func parseExceptions(data []byte) ([]exception, error) {
 	var doc struct {
 		Exceptions []exception `yaml:"exceptions"`
 	}
@@ -190,17 +198,33 @@ func loadExceptions(data []byte, today string) ([]exception, error) {
 		return nil, err
 	}
 	for _, e := range doc.Exceptions {
-		if e.ID == "" || e.Package == "" || strings.TrimSpace(e.Reason) == "" {
-			return nil, fmt.Errorf("exception %q needs id, package and reason", e.ID)
+		if e.ID == "" || e.Package == "" || strings.TrimSpace(e.Reason) == "" || strings.TrimSpace(e.Approval) == "" {
+			return nil, fmt.Errorf("exception %q needs id, package, reason and approval", e.ID)
 		}
 		if _, err := time.Parse(time.DateOnly, e.Expires); err != nil {
 			return nil, fmt.Errorf("exception %s needs expires: YYYY-MM-DD", e.ID)
 		}
-		if e.Expires < today {
-			return nil, fmt.Errorf("exception %s expired on %s: fix the finding or renew it with review", e.ID, e.Expires)
-		}
 	}
 	return doc.Exceptions, nil
+}
+
+// loadExceptions additionally checks the expiry dates against today (UTC).
+func loadExceptions(data []byte, today time.Time) ([]exception, error) {
+	exceptions, err := parseExceptions(data)
+	if err != nil {
+		return nil, err
+	}
+	first := today.Format(time.DateOnly)
+	last := today.AddDate(0, 0, maxExceptionDays).Format(time.DateOnly)
+	for _, e := range exceptions {
+		if e.Expires < first {
+			return nil, fmt.Errorf("exception %s expired on %s: fix the finding or renew it with review", e.ID, e.Expires)
+		}
+		if e.Expires > last {
+			return nil, fmt.Errorf("exception %s expires on %s, more than %d days ahead", e.ID, e.Expires, maxExceptionDays)
+		}
+	}
+	return exceptions, nil
 }
 
 // judge prints every finding and returns the number that fail the build.
@@ -241,7 +265,7 @@ func run(exceptionsPath string, osvFiles, govulnFiles []string) error {
 	if err != nil {
 		return err
 	}
-	exceptions, err := loadExceptions(data, time.Now().UTC().Format(time.DateOnly))
+	exceptions, err := loadExceptions(data, time.Now().UTC())
 	if err != nil {
 		return err
 	}

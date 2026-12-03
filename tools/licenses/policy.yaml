@@ -12,12 +12,28 @@ allow:
 # Anything outside "allow" fails the build. An exception needs G1 owner approval,
 # recorded here with every field filled in:
 #
-#   - ecosystem: go              # go or npm
-#     package: example.com/pkg   # Go package path or npm package name
+#   - ecosystem: npm             # go or npm
+#     package: name              # Go package path or npm package name
+#     version: 1.2.3             # npm: exactly this version; go: "any"
 #     license: LicenseRef        # exactly as the scanner reports it
+#     dev_only: true             # optional: only while a development dependency
 #     reason: why it is needed
-#     approval: link to the G1 approval
-exceptions: []
+#     approval: who approved it (G1), when, and a link
+exceptions:
+  - ecosystem: npm
+    package: minimatch
+    version: 11.0.10
+    license: BlueOak-1.0.0
+    dev_only: true
+    reason: development dependency of the web application (CARD-M1-08)
+    approval: G1, owner in chat 2026-12-03, relayed by the coordinating session; https://github.com/anhtn1980/opennetmanager/pull/77
+  - ecosystem: npm
+    package: "@isaacs/nonrecursive-glob-match"
+    version: 1.1.0
+    license: BlueOak-1.0.0
+    dev_only: true
+    reason: development dependency of the web application (CARD-M1-08)
+    approval: G1, owner in chat 2026-12-03, relayed by the coordinating session; https://github.com/anhtn1980/opennetmanager/pull/77
 
 # Development and CI tools that are run but never linked into or shipped with the
 # product. An npm entry applies only while the lockfile marks the package as a
@@ -43,7 +59,10 @@ tools_only:
     reason: secret scanner (make/security.mk)
   - name: license-checker
     license: BSD-3-Clause
-    reason: npm licence scanner (tools/licenses/package.json)
+    reason: >-
+      npm licence scanner, version 25.0.1 (tools/licenses/package.json); not on
+      the M1_PLAN §14 list, approved as a development tool (G1, owner in chat
+      2026-12-03, relayed by the coordinating session)
   - name: tools/apigen
     license: not scanned
     reason: API code generators and linters with their own go.mod and package.json (CARD-M1-05)

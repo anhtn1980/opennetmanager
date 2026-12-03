@@ -90,13 +90,8 @@ security-licenses: $(GO_LICENSES)
 	$(GO) run ./tools/licenses/check -go "$(SEC_OUT)/licenses/go.csv" $$npmargs
 
 # Scans the history reachable from HEAD (not other branches), then the files of
-# HEAD, which also covers content introduced by a merge commit. Exceptions go
-# into .gitleaks.toml only: inline "gitleaks:allow" comments are ignored.
-SEC_GITLEAKS_FLAGS := --config .gitleaks.toml --redact --no-banner --verbose --ignore-gitleaks-allow
-
+# HEAD, through tools/ci/secretscan, which keeps the repository from switching the
+# scan off. Its probes run first, against the same gitleaks binary.
 security-secrets: $(GITLEAKS)
-	@test "$$(git rev-parse --is-shallow-repository)" = false || { echo "secret scan needs the full history (shallow clone)"; exit 1; }
-	"$(GITLEAKS)" git $(SEC_GITLEAKS_FLAGS) --log-opts="--full-history HEAD" .
-	@rm -rf "$(SEC_OUT)/tree" && mkdir -p "$(SEC_OUT)/tree"
-	git archive HEAD | tar -x -C "$(SEC_OUT)/tree"
-	"$(GITLEAKS)" dir $(SEC_GITLEAKS_FLAGS) "$(SEC_OUT)/tree"
+	GITLEAKS_BIN="$(CURDIR)/$(GITLEAKS)" $(GO) test -count=1 -v ./tools/ci/secretscan
+	$(GO) run ./tools/ci/secretscan -gitleaks "$(CURDIR)/$(GITLEAKS)"
