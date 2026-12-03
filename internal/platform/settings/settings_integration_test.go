@@ -5,9 +5,6 @@ package settings_test
 import (
 	"context"
 	"errors"
-	"flag"
-	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -19,18 +16,6 @@ import (
 	"github.com/anhtn1980/opennetmanager/internal/platform/db/testdb"
 	"github.com/anhtn1980/opennetmanager/internal/platform/settings"
 )
-
-// TEMPORARY: fail on purpose so that go test prints the verbose log in CI.
-// Removed by the next commit.
-func TestMain(m *testing.M) {
-	flag.Parse()
-	if err := flag.Set("test.v", "true"); err != nil {
-		panic(err)
-	}
-	code := m.Run()
-	fmt.Println("EVIDENCE RUN: tests exit code", code, "- failing on purpose")
-	os.Exit(1)
-}
 
 type sink struct {
 	mu     sync.Mutex
