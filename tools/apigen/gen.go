@@ -77,6 +77,10 @@ func generate(root string) error {
 	if err := writeSpecPackage(out, raw); err != nil {
 		return err
 	}
+	// Keep Windows checkouts of the generated files identical to the output.
+	if err := os.WriteFile(filepath.Join(out, ".gitattributes"), []byte("* text eol=lf\n"), 0o644); err != nil {
+		return err
+	}
 	return writeIndex(out, tags)
 }
 
