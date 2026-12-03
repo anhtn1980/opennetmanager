@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 
+	"github.com/anhtn1980/opennetmanager/internal/platform/config"
 	"github.com/anhtn1980/opennetmanager/internal/platform/db"
 )
 
@@ -20,15 +20,19 @@ func init() {
 func runMigrate(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) != 0 {
 		fmt.Fprintln(stderr, "Usage: onm-server migrate")
-		fmt.Fprintln(stderr, "The owner DSN is read from the file named by ONM_DB_OWNER_DSN_FILE")
-		fmt.Fprintln(stderr, "(or from ONM_DB_OWNER_DSN with ONM_ENV=dev).")
+		fmt.Fprintln(stderr, "The owner DSN comes from the server configuration: the file named by")
+		fmt.Fprintln(stderr, "ONM_DB_OWNER_DSN_FILE or db.owner.dsn_file (plain values in env=dev only).")
 		return 2
 	}
 	fail := func(err error) int {
 		fmt.Fprintf(stderr, "onm-server migrate: %v\n", err)
 		return 1
 	}
-	dsn, env, err := db.OwnerDSNFromEnv(os.Getenv)
+	cfg, err := config.Load()
+	if err != nil {
+		return fail(err)
+	}
+	dsn, env, err := db.OwnerDSN(cfg)
 	if err != nil {
 		return fail(err)
 	}
