@@ -262,10 +262,15 @@ func run(ctx context.Context, c *pgx.Conn, noTx bool, sql string, record func(ex
 		if _, err := c.Exec(ctx, sql); err != nil {
 			return fmt.Errorf("%w (run without a transaction: remove any partial result, such as an invalid index, before retrying)", err)
 		}
-		if _, err := c.Exec(ctx, "RESET ROLE"); err != nil {
-			return err
+		_, err := c.Exec(ctx, "RESET ROLE")
+		if err == nil {
+			err = record(c)
 		}
-		return record(c)
+		if err != nil {
+			return fmt.Errorf("the statement succeeded but was not recorded in %s: %w "+
+				"(undo its effect before retrying; a retry runs it again, and IF NOT EXISTS would hide an invalid index)", ledger, err)
+		}
+		return nil
 	}
 
 	return pgx.BeginFunc(ctx, c, func(tx pgx.Tx) error {

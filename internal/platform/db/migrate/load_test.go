@@ -57,6 +57,15 @@ func TestLoadRejects(t *testing.T) {
 		"empty down":        {fstest.MapFS{"0001_a.sql": file(up + "-- +migrate Down\n")}, "Down section is empty"},
 		"typo":              {fstest.MapFS{"0001_a.sql": file("-- +migrate NoTransacton\n" + up)}, "unknown directive"},
 		"commit":            {fstest.MapFS{"0001_a.sql": file(up + "commit;\n")}, "transaction control"},
+		"prepare":           {fstest.MapFS{"0001_a.sql": file(up + "prepare\n  transaction 'x';\n")}, "transaction control"},
+		"no space":          {fstest.MapFS{"0001_a.sql": file(up + "--+migrate Down\nSELECT 2;\n")}, "unknown directive"},
+		"spaced plus":       {fstest.MapFS{"0001_a.sql": file(up + "-- + migrate Down\nSELECT 2;\n")}, "unknown directive"},
+		"capital":           {fstest.MapFS{"0001_a.sql": file(up + "-- +Migrate Down\nSELECT 2;\n")}, "unknown directive"},
+		"joined word":       {fstest.MapFS{"0001_a.sql": file(up + "-- +migrateDown\nSELECT 2;\n")}, "unknown directive"},
+		"misspelt":          {fstest.MapFS{"0001_a.sql": file(up + "-- +migrat Down\nSELECT 2;\n")}, "unknown directive"},
+		"extra dash":        {fstest.MapFS{"0001_a.sql": file(up + "--- +migrate Down\nSELECT 2;\n")}, "unknown directive"},
+		"no plus":           {fstest.MapFS{"0001_a.sql": file(up + "-- migrate Down\nSELECT 2;\n")}, "unknown directive"},
+		"trailing marker":   {fstest.MapFS{"0001_a.sql": file(up + "SELECT 2; -- +migrate Down\n")}, "unknown directive"},
 		"two statements":    {fstest.MapFS{"0001_a.sql": file("-- +migrate NoTransaction\n" + up + "SELECT 2;\n")}, "exactly one statement"},
 	}
 	for name, c := range cases {

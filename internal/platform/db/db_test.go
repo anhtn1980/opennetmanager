@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -53,6 +54,27 @@ func TestOwnerDSN(t *testing.T) {
 				t.Error("the error contains the secret")
 			}
 		})
+	}
+}
+
+// A connection that changes its role after login is refused before connecting.
+func TestAppPoolRejectsRoleParameters(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	const base = "postgres://postgres:" + canary + "@db.example.net/onm"
+	for _, dsn := range []string{
+		base + "?role=onm_app",
+		base + "?ROLE=onm_app",
+		base + "?session_authorization=onm_app",
+		base + "?options=-c%20role%3Donm_app",
+		"host=db.example.net user=postgres password=" + canary + " options='-c role=onm_app'",
+	} {
+		_, err := NewAppPool(ctx, dsn)
+		if !errors.Is(err, ErrPrivilegedRole) {
+			t.Errorf("error = %v, want ErrPrivilegedRole", err)
+		} else if strings.Contains(err.Error(), canary) {
+			t.Errorf("the error contains the secret: %v", err)
+		}
 	}
 }
 

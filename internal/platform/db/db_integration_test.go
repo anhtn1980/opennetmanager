@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,11 +66,28 @@ func TestRoleGrants(t *testing.T) {
 	denied(t, d.App, "SET ROLE onm_owner")
 
 	// A table created by a later migration gets the default privileges.
-	allowed(t, d.Owner, "CREATE TABLE later (id int)")
-	allowed(t, d.App, "INSERT INTO later VALUES (1)")
-	allowed(t, d.Maint, "DELETE FROM later")
-	denied(t, d.Maint, "INSERT INTO later VALUES (1)")
-	denied(t, d.App, "DROP TABLE later")
+	allowed(t, d.Owner, "CREATE TABLE zz_later (id int)")
+	allowed(t, d.App, "INSERT INTO zz_later VALUES (1)")
+	allowed(t, d.Maint, "SELECT * FROM zz_later")
+	denied(t, d.Maint, "INSERT INTO zz_later VALUES (1)")
+	// Retention is granted table by table.
+	denied(t, d.Maint, "DELETE FROM zz_later")
+	allowed(t, d.Owner, "GRANT DELETE ON zz_later TO onm_maint")
+	allowed(t, d.Maint, "DELETE FROM zz_later")
+	denied(t, d.App, "DROP TABLE zz_later")
+	denied(t, d.App, "CREATE TEMPORARY TABLE zz_temp (id int)")
+
+	// Functions are not executable by PUBLIC.
+	allowed(t, d.Owner, "CREATE FUNCTION zz_one() RETURNS int LANGUAGE sql AS 'SELECT 1'")
+	var app, maint, readonly bool
+	if err := d.Admin.QueryRow(ctx, `SELECT has_function_privilege('onm_app', 'onm.zz_one()', 'EXECUTE'),
+		has_function_privilege('onm_maint', 'onm.zz_one()', 'EXECUTE'),
+		has_function_privilege('onm_readonly', 'onm.zz_one()', 'EXECUTE')`).Scan(&app, &maint, &readonly); err != nil {
+		t.Fatal(err)
+	}
+	if !app || !maint || readonly {
+		t.Errorf("EXECUTE: app %t, maint %t, readonly %t; want true, true, false", app, maint, readonly)
+	}
 
 	var rows int
 	if err := d.Admin.QueryRow(ctx, `SELECT count(*) FROM pg_roles
@@ -82,13 +101,21 @@ func TestRoleGrants(t *testing.T) {
 func TestMaintPartitions(t *testing.T) {
 	testContext(t)
 	d := testdb.New(t)
-	allowed(t, d.Owner, "CREATE TABLE events (at timestamptz NOT NULL) PARTITION BY RANGE (at)")
-	allowed(t, d.Owner, "ALTER TABLE events OWNER TO onm_maint")
-	allowed(t, d.Maint, "CREATE TABLE events_p202601 PARTITION OF events FOR VALUES FROM ('2026-01-01') TO ('2026-02-01')")
-	allowed(t, d.App, "INSERT INTO events VALUES ('2026-01-15')")
-	allowed(t, d.Owner, "ALTER TABLE events ADD COLUMN note text")
-	allowed(t, d.Maint, "DROP TABLE events_p202601")
-	denied(t, d.App, "CREATE TABLE events_p202602 PARTITION OF events FOR VALUES FROM ('2026-02-01') TO ('2026-03-01')")
+	allowed(t, d.Owner, "CREATE TABLE zz_events (at timestamptz NOT NULL) PARTITION BY RANGE (at)")
+	allowed(t, d.Owner, "ALTER TABLE zz_events OWNER TO onm_maint")
+	allowed(t, d.Maint, "CREATE TABLE zz_events_p202601 PARTITION OF zz_events FOR VALUES FROM ('2026-01-01') TO ('2026-02-01')")
+	allowed(t, d.App, "INSERT INTO zz_events VALUES ('2026-01-15')")
+	allowed(t, d.Owner, "ALTER TABLE zz_events ADD COLUMN note text")
+	var read, write bool
+	if err := d.Admin.QueryRow(testContext(t), `SELECT has_table_privilege('onm_readonly', 'onm.zz_events_p202601', 'SELECT'),
+		has_table_privilege('onm_app', 'onm.zz_events_p202601', 'DELETE')`).Scan(&read, &write); err != nil {
+		t.Fatal(err)
+	}
+	if !read || write {
+		t.Errorf("partition made by onm_maint: readonly may read %t, app may delete directly %t", read, write)
+	}
+	allowed(t, d.Maint, "DROP TABLE zz_events_p202601")
+	denied(t, d.App, "CREATE TABLE zz_events_p202602 PARTITION OF zz_events FOR VALUES FROM ('2026-02-01') TO ('2026-03-01')")
 	denied(t, d.Maint, "ALTER TABLE setting ADD COLUMN x int")
 	denied(t, d.Maint, "DROP TABLE setting")
 }
@@ -111,6 +138,70 @@ func TestAppPoolRefusesPrivilegedRoles(t *testing.T) {
 	if user != db.RoleApp || path != "onm, public" {
 		t.Errorf("app pool: user %q, search_path %q", user, path)
 	}
+}
+
+func refused(t *testing.T, dsn, reason string) {
+	t.Helper()
+	pool, err := db.NewAppPool(testContext(t), dsn)
+	if pool != nil {
+		pool.Close()
+	}
+	if !errors.Is(err, db.ErrPrivilegedRole) || !strings.Contains(err.Error(), reason) {
+		t.Errorf("error = %v, want ErrPrivilegedRole mentioning %q", err, reason)
+	}
+}
+
+// SEC-075: a superuser must not pass by switching to onm_app after login.
+func TestAppPoolRefusesSwitchedRole(t *testing.T) {
+	d := testdb.New(t)
+	for param, value := range map[string]string{"role": "onm_app", "options": "-c%20role%3Donm_app"} {
+		separator := "?"
+		if strings.Contains(d.AdminDSN, "?") {
+			separator = "&"
+		}
+		refused(t, d.AdminDSN+separator+param+"="+value, param)
+	}
+	// The same switch made by a setting stored in the database: only
+	// session_user shows it.
+	allowed(t, d.Admin, `DO $$ BEGIN
+		EXECUTE format('ALTER ROLE %I IN DATABASE %I SET role = %L', current_user, current_database(), 'onm_app');
+	END $$`)
+	refused(t, d.AdminDSN, "after logging in as")
+}
+
+// Rights that reach data or the server without any CREATE privilege.
+func TestAppPoolRefusesDataAndOwnerRights(t *testing.T) {
+	d := testdb.New(t)
+	// Roles are cluster-wide, so the membership goes to a role of this test.
+	for _, predefined := range []string{
+		"pg_execute_server_program", "pg_read_server_files", "pg_write_server_files",
+		"pg_read_all_data", "pg_write_all_data",
+	} {
+		role := d.Name + "_" + strings.TrimPrefix(predefined, "pg_")
+		password := uuid.NewString()
+		allowed(t, d.Admin, "CREATE ROLE "+role+" LOGIN PASSWORD '"+password+"' IN ROLE "+predefined)
+		t.Cleanup(func() { allowed(t, d.Admin, "DROP ROLE "+role) })
+		u, err := url.Parse(d.AppDSN)
+		if err != nil {
+			t.Fatal("cannot parse the app DSN")
+		}
+		u.User = url.UserPassword(role, password)
+		refused(t, u.String(), predefined)
+	}
+	allowed(t, d.Admin, "CREATE TABLE onm.zz_owned (id int)")
+	allowed(t, d.Admin, "ALTER TABLE onm.zz_owned OWNER TO onm_app")
+	refused(t, d.AppDSN, "owns objects")
+}
+
+// 0001 takes temporary tables away from PUBLIC.
+func TestMigrationRevokesTemporary(t *testing.T) {
+	ctx, d := testContext(t), testdb.NewEmpty(t)
+	allowed(t, d.App, "CREATE TEMPORARY TABLE zz_before (id int)")
+	if _, err := db.Migrate(ctx, d.Admin, "test", nil); err != nil {
+		t.Fatal(err)
+	}
+	d.App.Reset()
+	denied(t, d.App, "CREATE TEMPORARY TABLE zz_after (id int)")
 }
 
 // SEC-075: any way to run DDL disqualifies the application role.
@@ -175,19 +266,19 @@ func TestUUIDv7SQL(t *testing.T) {
 // AC-2: application-generated version 7 uuids round-trip and sort by creation.
 func TestUUIDv7Application(t *testing.T) {
 	ctx, d := testContext(t), testdb.New(t)
-	allowed(t, d.Owner, "CREATE TABLE ids (id uuid PRIMARY KEY)")
+	allowed(t, d.Owner, "CREATE TABLE zz_ids (id uuid PRIMARY KEY)")
 	var made []string
 	for range 100 {
 		id, err := uuid.NewV7()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := d.App.Exec(ctx, "INSERT INTO ids VALUES ($1)", id.String()); err != nil {
+		if _, err := d.App.Exec(ctx, "INSERT INTO zz_ids VALUES ($1)", id.String()); err != nil {
 			t.Fatal(err)
 		}
 		made = append(made, id.String())
 	}
-	rows, err := d.App.Query(ctx, "SELECT id::text FROM ids ORDER BY id")
+	rows, err := d.App.Query(ctx, "SELECT id::text FROM zz_ids ORDER BY id")
 	if err != nil {
 		t.Fatal(err)
 	}

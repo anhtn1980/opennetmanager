@@ -5,6 +5,7 @@ package migrate_test
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"strings"
 	"sync"
 	"testing"
@@ -57,8 +58,98 @@ func TestApplyFromEmptyAndAgain(t *testing.T) {
 	if n := count(t, d.Admin, "SELECT count(*) FROM pg_extension WHERE extname IN ('citext', 'btree_gist', 'pg_trgm')"); n != 3 {
 		t.Errorf("%d of 3 extensions installed", n)
 	}
-	if n := count(t, d.Admin, "SELECT count(*) FROM pg_tables WHERE schemaname = 'onm' AND tableowner <> 'onm_owner'"); n != 0 {
-		t.Errorf("%d tables are not owned by onm_owner", n)
+	if n := count(t, d.Admin, misowned); n != 0 {
+		t.Errorf("%d tables have an unexpected owner", n)
+	}
+}
+
+// misowned counts the tables of schema onm with an unexpected owner: all belong
+// to onm_owner, except that partitioned parents and partitions may have been
+// handed to onm_maint.
+const misowned = `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+	WHERE n.nspname = 'onm' AND c.relkind IN ('r', 'p')
+	AND pg_get_userbyid(c.relowner) <> 'onm_owner'
+	AND NOT (pg_get_userbyid(c.relowner) = 'onm_maint' AND (c.relkind = 'p' OR c.relispartition))`
+
+// later returns the embedded migrations plus extra ones, with version numbers
+// that no real migration reaches. It stands for the migrations of later cards.
+func later(t *testing.T, extra fstest.MapFS) fstest.MapFS {
+	t.Helper()
+	names, err := fs.Glob(migrations.FS, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		data, err := migrations.FS.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		extra[name] = &fstest.MapFile{Data: data}
+	}
+	return extra
+}
+
+// The ownership rule must still hold once a later migration hands a partitioned
+// parent to onm_maint, and must still catch an ordinary table given away.
+func TestOwnershipWithLaterMigrations(t *testing.T) {
+	ctx, d := testContext(t), testdb.NewEmpty(t)
+	fsys := later(t, fstest.MapFS{"9001_zz_partitioned.sql": file(`-- +migrate Up
+CREATE TABLE zz_audit (at timestamptz NOT NULL) PARTITION BY RANGE (at);
+CREATE TABLE zz_audit_p202601 PARTITION OF zz_audit FOR VALUES FROM ('2026-01-01') TO ('2026-02-01');
+ALTER TABLE zz_audit OWNER TO onm_maint;
+ALTER TABLE zz_audit_p202601 OWNER TO onm_maint;`)})
+	if _, err := migrate.Up(ctx, d.Admin, fsys, migrate.Options{Env: "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, d.Admin, misowned); n != 0 {
+		t.Errorf("%d tables have an unexpected owner", n)
+	}
+	fsys["9002_zz_given_away.sql"] = file("-- +migrate Up\nCREATE TABLE zz_plain (id int);\nALTER TABLE zz_plain OWNER TO onm_maint;")
+	if _, err := migrate.Up(ctx, d.Admin, fsys, migrate.Options{Env: "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, d.Admin, misowned); n != 1 {
+		t.Errorf("%d tables have an unexpected owner, want the plain one", n)
+	}
+}
+
+// A NoTransaction statement that fails can leave a partial result; the error
+// says so, and the run works after cleaning up.
+func TestFailedNoTransaction(t *testing.T) {
+	ctx, d := testContext(t), testdb.NewEmpty(t)
+	fsys := fstest.MapFS{
+		"0001_t_a.sql":     file("-- +migrate Up\nCREATE TABLE onm.a (n int);\nINSERT INTO onm.a VALUES (1), (1);"),
+		"0002_t_index.sql": file("-- +migrate NoTransaction\n-- +migrate Up\nCREATE UNIQUE INDEX CONCURRENTLY ux_a__n ON onm.a (n);"),
+	}
+	got, err := migrate.Up(ctx, d.Admin, fsys, migrate.Options{})
+	if err == nil || len(got) != 1 || !strings.Contains(err.Error(), "remove any partial result") {
+		t.Fatalf("applied %v, error %v; want 0001 and a failure with a recovery hint", got, err)
+	}
+	if n := count(t, d.Admin, "SELECT count(*) FROM onm.schema_migration"); n != 1 {
+		t.Errorf("ledger has %d rows, want 1", n)
+	}
+	if n := count(t, d.Admin, "SELECT count(*) FROM pg_index WHERE NOT indisvalid AND indexrelid = 'onm.ux_a__n'::regclass"); n != 1 {
+		t.Error("expected the invalid index that the hint is about")
+	}
+	for _, sql := range []string{"DROP INDEX onm.ux_a__n", "DELETE FROM onm.a"} {
+		if _, err := d.Admin.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err = migrate.Up(ctx, d.Admin, fsys, migrate.Options{}); err != nil || len(got) != 1 {
+		t.Fatalf("retry applied %v, error %v", got, err)
+	}
+}
+
+// The statement succeeds but its ledger row cannot be written.
+func TestUnrecordedNoTransaction(t *testing.T) {
+	ctx, d := testContext(t), testdb.NewEmpty(t)
+	got, err := migrate.Up(ctx, d.Admin, fstest.MapFS{
+		"0001_t_a.sql":     file("-- +migrate Up\nCREATE TABLE onm.a (n int);"),
+		"0002_t_break.sql": file("-- +migrate NoTransaction\n-- +migrate Up\nALTER TABLE onm.schema_migration ADD CONSTRAINT zz_stop CHECK (version < 2);"),
+	}, migrate.Options{})
+	if err == nil || len(got) != 1 || !strings.Contains(err.Error(), "succeeded but was not recorded") {
+		t.Fatalf("applied %v, error %v; want 0001 and an unrecorded 0002", got, err)
 	}
 }
 

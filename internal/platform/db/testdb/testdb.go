@@ -15,8 +15,10 @@
 // tested in parallel can share one server.
 //
 // The harness sets login and passwords on the cluster-wide onm_* roles. Point
-// ONM_TEST_DATABASE_URL at a disposable server only; it refuses a cluster whose
-// roles can already log in and were not set up by it.
+// ONM_TEST_DATABASE_URL at a disposable server only. It refuses a cluster whose
+// roles can already log in and were not set up by it, and one that has such
+// roles next to databases other than postgres and its own. Use one spelling of
+// the URL per server: the role passwords are derived from it.
 package testdb
 
 import (
@@ -137,8 +139,13 @@ func open(ctx context.Context, empty bool) (*DB, func() error, error) {
 		if _, err := c.Exec(ctx, "CREATE DATABASE "+name+" TEMPLATE "+template); err != nil {
 			return err
 		}
-		// Database privileges are not copied from the template.
-		_, err := c.Exec(ctx, "GRANT CREATE ON DATABASE "+name+" TO "+db.RoleOwner)
+		// Database privileges are not copied from the template: repeat what
+		// 0001 does. An empty database is left for 0001 to restrict.
+		stmt := "GRANT CREATE, TEMPORARY ON DATABASE " + name + " TO " + db.RoleOwner
+		if !empty {
+			stmt += "; REVOKE TEMPORARY ON DATABASE " + name + " FROM PUBLIC"
+		}
+		_, err := c.Exec(ctx, stmt)
 		return err
 	})
 	if err != nil {
@@ -263,6 +270,19 @@ func checkCluster(ctx context.Context, c *pgx.Conn) error {
 	}
 	if len(foreign) > 0 {
 		return fmt.Errorf("roles %s can already log in and were not set up by testdb; use a disposable server", strings.Join(foreign, ", "))
+	}
+	// A migrated database that deployment has not yet given logins looks the
+	// same as the harness's own leftovers, except for the databases around it.
+	var inUse bool
+	err = c.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
+			WHERE rolname::text = ANY($1::text[]) AND shobj_description(oid, 'pg_authid') IS DISTINCT FROM $2)
+		AND EXISTS (SELECT 1 FROM pg_catalog.pg_database
+			WHERE NOT datistemplate AND datname <> 'postgres' AND datname !~ '^onm_(t|tmpl)_')`, roles, roleMark).Scan(&inUse)
+	if err != nil {
+		return err
+	}
+	if inUse {
+		return errors.New("the server has onm_* roles that testdb did not set up and databases that are not its own; use a disposable server")
 	}
 	return nil
 }

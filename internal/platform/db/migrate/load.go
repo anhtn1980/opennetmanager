@@ -32,7 +32,13 @@ func (m Migration) String() string { return fmt.Sprintf("%04d_%s", m.Version, m.
 
 var fileName = regexp.MustCompile(`^([0-9]{4})_([a-z0-9]+(?:_[a-z0-9]+)*)\.sql$`)
 
-const marker = "-- +migrate"
+const marker = "-- +migrate "
+
+// directiveLike matches lines that were probably meant as a marker: a comment
+// that starts with "+", "+migr" after comment dashes anywhere in a line, or
+// "migrate Up" and the like without the "+". Such a line must be an exact
+// marker, or a mistyped Down section would silently become part of Up.
+var directiveLike = regexp.MustCompile(`(?i)(^\s*--[-\s]*\+|--[-\s]*\+\s*migr|^\s*--[-\s]*migrate:?\s*(up|down|no\s*transaction)\W*$)`)
 
 // Load parses every *.sql file in the root of fsys and returns the migrations
 // in version order. A badly named or badly formed file, or two files with the
@@ -83,6 +89,9 @@ func parse(data []byte) (Migration, error) {
 	for _, line := range strings.SplitAfter(string(data), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if !strings.HasPrefix(trimmed, marker) {
+			if directiveLike.MatchString(trimmed) {
+				return m, fmt.Errorf("unknown directive %q: write %q followed by Up, Down or NoTransaction", trimmed, marker)
+			}
 			section.WriteString(line)
 			continue
 		}
@@ -130,9 +139,15 @@ func check(section, sql string, noTx bool) error {
 		return fmt.Errorf("a NoTransaction file must have exactly one statement in %s, found %d", section, len(st))
 	}
 	for _, s := range st {
-		switch word := strings.ToUpper(strings.Fields(s)[0]); word {
+		words := strings.Fields(strings.ToUpper(s))
+		switch word := words[0]; word {
 		case "BEGIN", "START", "COMMIT", "END", "ROLLBACK", "ABORT", "SAVEPOINT", "RELEASE":
 			return fmt.Errorf("transaction control (%s) is not allowed; the runner owns the transaction", word)
+		case "PREPARE":
+			// PREPARE <name> AS ... is a prepared statement and is fine.
+			if len(words) > 1 && words[1] == "TRANSACTION" {
+				return errors.New("transaction control (PREPARE TRANSACTION) is not allowed; the runner owns the transaction")
+			}
 		}
 	}
 	return nil

@@ -33,6 +33,12 @@ BEGIN
   IF NOT has_database_privilege('onm_owner', current_database(), 'CREATE') THEN
     EXECUTE format('GRANT CREATE ON DATABASE %I TO onm_owner', current_database());
   END IF;
+
+  -- Temporary tables are searched before schema onm, so only onm_owner keeps
+  -- the right to create them. Like the REVOKE on public below, this needs the
+  -- owner of the database (or a superuser); for anyone else it only warns.
+  EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());
+  EXECUTE format('GRANT TEMPORARY ON DATABASE %I TO onm_owner', current_database());
 END
 $$;
 
@@ -59,17 +65,29 @@ GRANT USAGE ON SCHEMA onm TO onm_app, onm_maint, onm_readonly;
 GRANT CREATE ON SCHEMA onm TO onm_maint;
 
 -- Future objects: onm_app gets DML and no DDL. A table that needs less (for
--- example audit_record, SEC-041) revokes in its own migration.
+-- example audit_record, SEC-041) revokes in its own migration. onm_maint only
+-- reads: a table with a retention period grants it DELETE in its own migration
+-- (SPEC-001 §3.7).
 ALTER DEFAULT PRIVILEGES FOR ROLE onm_owner IN SCHEMA onm
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO onm_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE onm_owner IN SCHEMA onm
-  GRANT SELECT, DELETE ON TABLES TO onm_maint;
+  GRANT SELECT ON TABLES TO onm_maint;
 ALTER DEFAULT PRIVILEGES FOR ROLE onm_owner IN SCHEMA onm
   GRANT SELECT ON TABLES TO onm_readonly;
 ALTER DEFAULT PRIVILEGES FOR ROLE onm_owner IN SCHEMA onm
   GRANT USAGE, SELECT ON SEQUENCES TO onm_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE onm_owner IN SCHEMA onm
   GRANT SELECT ON SEQUENCES TO onm_readonly;
+-- Partitions created by onm_maint stay readable directly, for example by a
+-- dump taken as onm_readonly.
+ALTER DEFAULT PRIVILEGES FOR ROLE onm_maint IN SCHEMA onm
+  GRANT SELECT ON TABLES TO onm_readonly;
+-- Functions are not executable by everyone. PUBLIC's built-in default can only
+-- be revoked without IN SCHEMA.
+ALTER DEFAULT PRIVILEGES FOR ROLE onm_owner
+  REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+ALTER DEFAULT PRIVILEGES FOR ROLE onm_owner IN SCHEMA onm
+  GRANT EXECUTE ON FUNCTIONS TO onm_app, onm_maint;
 
 -- The ledger predates the default privileges: everyone may read it, only the
 -- owner writes it.
