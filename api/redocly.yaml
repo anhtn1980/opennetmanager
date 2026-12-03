@@ -1,0 +1,4 @@
+# Redocly lint configuration (SPEC-005 §3.7). Zero warnings are allowed;
+# tools/apigen/redocly-lint.mjs fails on any finding.
+extends:
+  - recommended

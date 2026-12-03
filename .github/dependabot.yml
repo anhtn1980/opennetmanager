@@ -1,0 +1,25 @@
+# Dependency update pull requests (owned by CARD-M1-05, SEC-080).
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories: ["/", "/tools/apigen"]
+    schedule:
+      interval: weekly
+    groups:
+      go-minor:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directories: ["/tools/apigen", "/web"]
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directories: ["/deploy/**"]
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
