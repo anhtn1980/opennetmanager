@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/anhtn1980/opennetmanager/internal/redact"
 )
 
-// ActionUpdate is the audit action of a changed setting.
-const ActionUpdate = "settings.update"
+// ActionChanged is the audit action of a changed setting, as declared by
+// updateSetting in api/openapi.yaml.
+const ActionChanged = "settings.changed"
 
 // AuditEvent describes one change of a setting. Source address, correlation id
 // and the kind of actor come from the context of the write.
@@ -26,10 +28,11 @@ type AuditEvent struct {
 
 // AuditSink records changes (SEC-040). The wiring binds it to the audit module.
 type AuditSink interface {
-	// SettingChanged is called inside the transaction of the change, before the
-	// commit. An error rolls the change back. If the commit then fails, the
-	// record describes a change that did not happen.
-	SettingChanged(ctx context.Context, e AuditEvent) error
+	// SettingChanged is called with the transaction of the change, once all of
+	// its writes have succeeded and just before the commit. The sink stores the
+	// record through tx, so that record and change commit or roll back together;
+	// it does not commit or roll back tx itself. An error rolls everything back.
+	SettingChanged(ctx context.Context, tx pgx.Tx, e AuditEvent) error
 }
 
 // summary returns a value as it may be audited: a value under a sensitive key

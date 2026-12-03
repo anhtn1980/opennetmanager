@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/anhtn1980/opennetmanager/internal/platform/db/testdb"
 	"github.com/anhtn1980/opennetmanager/internal/platform/settings"
@@ -23,7 +24,7 @@ type sink struct {
 	err    error
 }
 
-func (s *sink) SettingChanged(_ context.Context, e settings.AuditEvent) error {
+func (s *sink) SettingChanged(_ context.Context, _ pgx.Tx, e settings.AuditEvent) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
@@ -31,6 +32,18 @@ func (s *sink) SettingChanged(_ context.Context, e settings.AuditEvent) error {
 	}
 	s.events = append(s.events, e)
 	return nil
+}
+
+// txSink stores its records through the transaction of the change, as the audit
+// writer is to do. It fails for the key failOn.
+type txSink struct{ failOn string }
+
+func (s txSink) SettingChanged(ctx context.Context, tx pgx.Tx, e settings.AuditEvent) error {
+	if e.Key == s.failOn {
+		return errors.New("audit unavailable")
+	}
+	_, err := tx.Exec(ctx, "INSERT INTO setting (key, value) VALUES ('test.record.' || $1::text, '1')", e.Key)
+	return err
 }
 
 func testContext(t *testing.T) context.Context {
@@ -152,7 +165,7 @@ func TestSetStoresAuditsAndNotifies(t *testing.T) {
 		t.Fatalf("%d audit events, want 2", len(a.events))
 	}
 	first := a.events[0]
-	if first.Action != "settings.update" || first.Key != settings.RetentionAuditMonths ||
+	if first.Action != "settings.changed" || first.Key != settings.RetentionAuditMonths ||
 		first.ActorUserID == nil || *first.ActorUserID != actor ||
 		string(first.Before) != "13" || string(first.After) != "24" {
 		t.Errorf("audit event = %+v", first)
@@ -246,12 +259,98 @@ func TestUpdateIsAtomic(t *testing.T) {
 	if got := value(t, s, settings.SetupCompleted); got != "false" {
 		t.Errorf("after rollback = %s", got)
 	}
+	// A later write that fails aborts the earlier ones as well.
+	if err := s.Update(ctx, nil, func(tx *settings.Tx) error {
+		if err := tx.Set(ctx, settings.SetupCompleted, true); err != nil {
+			return err
+		}
+		return tx.Set(ctx, settings.RetentionAuditMonths, 1)
+	}); !errors.Is(err, settings.ErrInvalidValue) {
+		t.Fatalf("update with an invalid write: %v", err)
+	}
+	if len(a.events) != 0 {
+		t.Fatalf("aborted updates were audited: %+v", a.events)
+	}
 	// The same insert succeeds again only if the first one was rolled back.
 	if err := write(nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := value(t, s, settings.SetupCompleted); got != "true" {
 		t.Errorf("after commit = %s", got)
+	}
+	if len(a.events) != 1 || a.events[0].Key != settings.SetupCompleted {
+		t.Errorf("audit events = %+v, want one for %s", a.events, settings.SetupCompleted)
+	}
+}
+
+func TestAuditRecordSharesTransaction(t *testing.T) {
+	ctx, d := testContext(t), newDB(t)
+	write := func(a settings.AuditSink) error {
+		return start(t, d, a).Update(ctx, nil, func(tx *settings.Tx) error {
+			if err := tx.Set(ctx, settings.AuthViewerExport, true); err != nil {
+				return err
+			}
+			return tx.Set(ctx, settings.TelemetryUpdateCheck, true)
+		})
+	}
+	rows := func() (n int) {
+		if err := d.App.QueryRow(ctx, "SELECT count(*) FROM setting WHERE key <> $1", settings.InstanceID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// The record of the first change is stored before the second one fails.
+	if err := write(txSink{failOn: settings.TelemetryUpdateCheck}); err == nil {
+		t.Fatal("update succeeded although the audit failed")
+	}
+	if n := rows(); n != 0 {
+		t.Fatalf("%d rows after a failed audit, want none", n)
+	}
+	if err := write(txSink{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := rows(); n != 4 {
+		t.Errorf("%d rows, want 2 settings and 2 records", n)
+	}
+}
+
+func TestPreconditionSeesOtherWriters(t *testing.T) {
+	ctx, d := testContext(t), newDB(t)
+	s, other := start(t, d, &sink{}), start(t, d, &sink{})
+	value(t, s, settings.RetentionAuditMonths) // cached by s
+	if _, err := other.Set(ctx, nil, settings.RetentionAuditMonths, 24); err != nil {
+		t.Fatal(err)
+	}
+
+	stale := errors.New("stale")
+	unchangedFrom := func(want string) settings.Precondition {
+		return func(current settings.Entry) error {
+			if string(current.Value) != want {
+				return stale
+			}
+			return nil
+		}
+	}
+	if _, err := s.Set(ctx, nil, settings.RetentionAuditMonths, 36, unchangedFrom("13")); !errors.Is(err, stale) {
+		t.Fatalf("write based on a stale value: %v", err)
+	}
+	if got := value(t, s, settings.RetentionAuditMonths); got != "24" {
+		t.Errorf("after a failed precondition = %s, want 24", got)
+	}
+
+	// Of two writes based on the same value, exactly one wins.
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = s.Set(ctx, nil, settings.RetentionAuditMonths, 30+i, unchangedFrom("24"))
+		}()
+	}
+	wg.Wait()
+	if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(errors.Join(errs...), stale) {
+		t.Errorf("errors = %v, want one success and one stale", errs)
 	}
 }
 

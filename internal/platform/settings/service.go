@@ -191,6 +191,11 @@ func (s *Service) set(ctx context.Context, actor *uuid.UUID, d *definition, valu
 		return err
 	})
 	if err != nil {
+		// A precondition reads the database. If the cache is behind it, the
+		// caller would otherwise be handed the same stale state again.
+		if len(conditions) > 0 {
+			s.invalidate([]string{d.Name})
+		}
 		return Entry{}, err
 	}
 	return e, nil
@@ -206,12 +211,14 @@ func (d *definition) check(value any) (json.RawMessage, error) {
 
 // Tx is a transaction in which settings change together with other data.
 type Tx struct {
-	// DB is for the caller's own statements. Do not commit or roll it back.
+	// DB is for the caller's own statements. Do not commit or roll it back, and
+	// do not roll back a savepoint that contains a Set.
 	DB pgx.Tx
 
-	s       *Service
-	actor   *uuid.UUID
-	written []string
+	s     *Service
+	actor *uuid.UUID
+	// changes are the writes so far, audited when all of them have succeeded.
+	changes []AuditEvent
 }
 
 // Set is SetSystem inside the transaction.
@@ -224,11 +231,14 @@ func (t *Tx) Set(ctx context.Context, name string, value any) error {
 	return err
 }
 
-// Update runs fn in one transaction and commits it if fn returns nil. After the
-// commit the cache is refreshed and subscribers are told. Inside fn, write
-// settings through tx only. It is for server code only.
+// Update runs fn in one transaction. If fn returns nil, the changed settings are
+// audited and the transaction is committed; otherwise nothing is changed or
+// audited. After the commit the cache is refreshed and subscribers are told.
+// Inside fn, write settings through tx only. It is for server code only.
 func (s *Service) Update(ctx context.Context, actor *uuid.UUID, fn func(tx *Tx) error) error {
-	db, err := s.pool.Begin(ctx)
+	// Set explicitly: a write must see what was committed while it waited for
+	// the lock of its key.
+	db, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return fmt.Errorf("settings: begin: %w", err)
 	}
@@ -238,13 +248,22 @@ func (s *Service) Update(ctx context.Context, actor *uuid.UUID, fn func(tx *Tx) 
 	if err := fn(tx); err != nil {
 		return err
 	}
+	// Audited last, so that a lock taken by the sink is never held while waiting
+	// for the lock of a key.
+	written := make([]string, 0, len(tx.changes))
+	for _, e := range tx.changes {
+		if err := s.audit.SettingChanged(ctx, db, e); err != nil {
+			return fmt.Errorf("settings: write %s: audit: %w", e.Key, err)
+		}
+		written = append(written, e.Key)
+	}
 	err = db.Commit(ctx)
 	// Also after a failed commit: its outcome may be unknown.
-	s.invalidate(tx.written)
+	s.invalidate(written)
 	if err != nil {
 		return fmt.Errorf("settings: commit: %w", err)
 	}
-	s.notify(tx.written)
+	s.notify(written)
 	return nil
 }
 
@@ -275,14 +294,10 @@ func (t *Tx) write(ctx context.Context, d *definition, value any, conditions []P
 		RETURNING updated_at`, d.Name, string(encoded), t.actor).Scan(&next.updatedAt); err != nil {
 		return fail(err)
 	}
-	err = t.s.audit.SettingChanged(ctx, AuditEvent{
-		Action: ActionUpdate, Key: d.Name, ActorUserID: t.actor,
+	t.changes = append(t.changes, AuditEvent{
+		Action: ActionChanged, Key: d.Name, ActorUserID: t.actor,
 		Before: summary(d.Name, current.Value), After: summary(d.Name, encoded),
 	})
-	if err != nil {
-		return fail(fmt.Errorf("audit: %w", err))
-	}
-	t.written = append(t.written, d.Name)
 	return d.entry(next), nil
 }
 

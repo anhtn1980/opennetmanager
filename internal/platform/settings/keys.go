@@ -20,10 +20,10 @@ const (
 	SetupTokenHash           = "setup.token_hash"
 )
 
-// Audit is kept at least one year (PRD §4). The upper bound only keeps date
-// arithmetic on the value sane.
+// Audit is kept 13 months at least, configurable upward only (SPEC-001 §3.7).
+// The upper bound only keeps date arithmetic on the value sane.
 const (
-	minAuditMonths     = 12
+	minAuditMonths     = 13
 	defaultAuditMonths = 13
 	maxAuditMonths     = 1200
 )
