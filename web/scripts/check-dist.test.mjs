@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { checkBuild, checkContent } from './check-dist.mjs';
@@ -51,6 +51,29 @@ describe('checkContent', () => {
     ['assets/data.json', '{"u":"https://example.net/"}', /absolute URL/],
     ['assets/a.js', 'x="https://react.dev.example.net/errors/"', /absolute URL/],
     ['index.html', '<a href="https://react.dev/errors/1">x</a>', /absolute URL/],
+    ['index.html', '<script src="https&colon;&sol;&sol;cdn.example.net/x.js"></script>', /absolute URL/],
+    ['index.html', '<img src="&#104;ttps://cdn.example.net/x.png">', /absolute URL/],
+    ['index.html', '<img src="&#x2F;&#x2F;cdn.example.net/x.png">', /protocol-relative/],
+    ['index.html', '<a href="java&#115;cript:run()">x</a>', /javascript: URL/],
+    ['index.html', '<a href=" java\nscript:run()">x</a>', /javascript: URL/],
+    ['index.html', '<img src=" //cdn.example.net/x.png">', /protocol-relative/],
+    ['index.html', '<img srcset="/a.png 1x, //cdn.example.net/b.png 2x">', /protocol-relative/],
+    ['assets/a.css', 'a{background:url( //img.example.net/x.png)}', /protocol-relative/],
+    ['index.html', '<img src="//localhost:8080/x">', /protocol-relative/],
+    ['index.html', '<img src="//[2001:db8::1]/x">', /protocol-relative/],
+    ['index.html', '<svg/onload=run()>', /event handler/],
+    ['index.html', '<img src="/x"onerror=run()>', /event handler/],
+    ['index.html', '<img alt="a>b" onerror=run()>', /event handler/],
+    ['index.html', '<img alt="a>b" style="color:red">', /inline style/],
+    ['index.html', '<script a=" src=1 "></script>', /inline <script>/],
+    ['index.html', '<!-- <x a=" --><script>run()</script>', /inline <script>/],
+    ['index.html', '<img src=" data:image/png;base64,AA==">', /data: URL/],
+    ['index.html', '<img srcset="/a.png 1x, data:image/png;base64,AA== 2x">', /data: URL/],
+    ['assets/a.css', '@import "data:text/css,a{}";', /data: URL/],
+    ['page.xhtml', '<script>run()</script>', /inline <script>/],
+    ['assets/a.js', 'eval?.(x)', /eval\(\)/],
+    ['assets/a.js', 'window["eval"](x)', /eval reference/],
+    ['assets/a.js', 'new window.Function("return 1")', /new Function/],
   ])('rejects %s containing %s', (name, content, expected) => {
     expect(checkContent(name, content).join('\n')).toMatch(expected);
   });
@@ -61,6 +84,8 @@ describe('checkContent', () => {
     ['assets/a.js', 'const ns="http://www.w3.org/1999/xlink",m="https://react.dev/errors/"+c'],
     ['assets/a.js', 'obj.eval(x);isFunction("x");const re="//";'],
     ['assets/a.css', 'a{background:url(/assets/x.png)}'],
+    ['index.html', '<p title="a > b, onclick=x">&lt;script&gt; &amp; &#169;</p>'],
+    ['index.html', '<!-- build marker --><script type="module" src="/a.js"> </script>'],
     ['assets/font.woff2', 'https://example.net/ inside a binary font'],
   ])('accepts %s containing %s', (name, content) => {
     expect(checkContent(name, content)).toEqual([]);
@@ -93,5 +118,23 @@ describe('checkBuild', () => {
 
     const good = dist({ 'index.html': goodHtml });
     expect(spawnSync(process.execPath, [script, good]).status).toBe(0);
+  });
+
+  it('still runs when the script is reached through a link or junction', () => {
+    const parent = mkdtempSync(join(tmpdir(), 'onm-link-'));
+    created.push(parent);
+    const link = join(parent, 'scripts');
+    symlinkSync(dirname(script), link, 'junction');
+    try {
+      const bad = dist({ 'index.html': '<script>run()</script>' });
+      const failed = spawnSync(process.execPath, [join(link, 'check-dist.mjs'), bad], {
+        encoding: 'utf8',
+      });
+      expect(failed.status).toBe(1);
+      expect(failed.stderr).toMatch(/inline <script>/);
+    } finally {
+      // Remove the link itself first, so nothing recurses into the real directory.
+      unlinkSync(link);
+    }
   });
 });

@@ -5,6 +5,10 @@ import tseslint from 'typescript-eslint';
 // SEC-020: device, plugin and network strings are untrusted and are rendered as
 // text only. Every rule here is proven by a fixture in scripts/lint-fixtures/.
 const htmlSink = '/^(innerHTML|outerHTML)$/';
+const globalObject = '/^(window|globalThis|self)$/';
+
+// Every script extension Vite can build; a rule that skips one is a bypass.
+const scriptFiles = '**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}';
 
 const untrustedTextRules = [
   {
@@ -25,8 +29,33 @@ const untrustedTextRules = [
     message: 'Assigning innerHTML/outerHTML is forbidden (SEC-020).',
   },
   {
-    selector: "CallExpression > MemberExpression.callee[property.name='insertAdjacentHTML']",
-    message: 'insertAdjacentHTML is forbidden (SEC-020).',
+    selector: `CallExpression[callee.object.name='Object'][callee.property.name='assign'] > ObjectExpression > Property[key.name=${htmlSink}]`,
+    message: 'Assigning innerHTML/outerHTML is forbidden (SEC-020).',
+  },
+  {
+    selector: `CallExpression[callee.object.name='Object'][callee.property.name='assign'] > ObjectExpression > Property[key.value=${htmlSink}]`,
+    message: 'Assigning innerHTML/outerHTML is forbidden (SEC-020).',
+  },
+  {
+    selector:
+      'CallExpression > MemberExpression.callee[property.name=/^(insertAdjacentHTML|setHTMLUnsafe|parseHTMLUnsafe)$/]',
+    message: 'insertAdjacentHTML, setHTMLUnsafe and parseHTMLUnsafe are forbidden (SEC-020).',
+  },
+  {
+    selector: `CallExpression > MemberExpression.callee[object.object.name=${globalObject}][object.property.name='document'][property.name=/^write(ln)?$/]`,
+    message: 'document.write is forbidden (SEC-020).',
+  },
+  {
+    selector: `:matches(NewExpression, CallExpression) > MemberExpression.callee[object.name=${globalObject}][property.name='Function']`,
+    message: 'The Function constructor is forbidden (SEC-020).',
+  },
+  {
+    selector: "JSXAttribute[name.name='srcDoc']",
+    message: 'srcDoc is forbidden (SEC-020).',
+  },
+  {
+    selector: "Property[key.name='srcDoc'], Property[key.value='srcDoc']",
+    message: 'srcDoc is forbidden (SEC-020).',
   },
   {
     selector:
@@ -64,7 +93,7 @@ export default tseslint.config(
   js.configs.recommended,
   tseslint.configs.recommended,
   {
-    files: ['**/*.{js,mjs,ts,tsx}'],
+    files: [scriptFiles],
     languageOptions: {
       // no-eval and no-new-func only see `window.eval` and friends when these
       // are declared globals.
@@ -89,7 +118,11 @@ export default tseslint.config(
     rules: {
       'i18next/no-literal-string': [
         'error',
-        { mode: 'jsx-only', 'jsx-attributes': { exclude: technicalAttributes } },
+        {
+          mode: 'jsx-only',
+          'jsx-attributes': { exclude: technicalAttributes },
+          'should-validate-template': true,
+        },
       ],
     },
   },
