@@ -63,15 +63,18 @@ SELECT current_user, array_remove(ARRAY[
                     WHERE p.rolname IN ('onm_owner', 'onm_maint')
                       AND pg_has_role(r.oid, p.oid, 'MEMBER'))
        THEN 'is onm_owner or onm_maint, or a member of one' END,
-  CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n
-                    WHERE n.nspname = 'onm' AND has_schema_privilege(r.oid, n.oid, 'CREATE'))
-       THEN 'may create objects in schema onm' END
+  CASE WHEN has_database_privilege(r.oid, current_database(), 'CREATE')
+       THEN 'may create schemas' END,
+  (SELECT 'may create objects in schema ' || string_agg(n.nspname, ', ' ORDER BY n.nspname)
+   FROM pg_catalog.pg_namespace n
+   WHERE n.nspname !~ '^pg_' AND has_schema_privilege(r.oid, n.oid, 'CREATE'))
 ], NULL)
 FROM pg_catalog.pg_roles r WHERE r.rolname = current_user`
 
 // NewAppPool connects with the DSN of the application role. It fails with
 // ErrPrivilegedRole if that role is a superuser, may create roles or databases,
-// is or belongs to onm_owner or onm_maint, or may create objects in schema onm.
+// is or belongs to onm_owner or onm_maint, or may create schemas in the database
+// or objects in any of its schemas.
 func NewAppPool(ctx context.Context, dsn string, opts ...Option) (*pgxpool.Pool, error) {
 	pool, err := open(ctx, "app", dsn, opts)
 	if err != nil {

@@ -45,6 +45,11 @@ CREATE SCHEMA IF NOT EXISTS onm;
 ALTER SCHEMA onm OWNER TO onm_owner;
 ALTER TABLE onm.schema_migration OWNER TO onm_owner;
 
+-- A database upgraded from PostgreSQL 14 or earlier may still let every role
+-- create objects in public. This needs the owner of that schema; for anyone
+-- else it only warns, and the application pool then refuses to start.
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+
 -- Everything below is created by, and therefore owned by, onm_owner.
 SET LOCAL ROLE onm_owner;
 

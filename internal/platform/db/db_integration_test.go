@@ -113,6 +113,37 @@ func TestAppPoolRefusesPrivilegedRoles(t *testing.T) {
 	}
 }
 
+// SEC-075: any way to run DDL disqualifies the application role.
+func TestAppPoolRefusesDDLRights(t *testing.T) {
+	ctx := testContext(t)
+	for name, grant := range map[string]string{
+		"public schema": "GRANT CREATE ON SCHEMA public TO PUBLIC",
+		"onm schema":    "GRANT CREATE ON SCHEMA onm TO onm_app",
+		"database":      "DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO onm_app', current_database()); END $$",
+	} {
+		d := testdb.New(t)
+		allowed(t, d.Admin, grant)
+		pool, err := db.NewAppPool(ctx, d.AppDSN)
+		if !errors.Is(err, db.ErrPrivilegedRole) {
+			t.Errorf("%s: error = %v, want ErrPrivilegedRole", name, err)
+		}
+		if pool != nil {
+			pool.Close()
+		}
+	}
+}
+
+// A database upgraded from PostgreSQL 14 or earlier lets everyone create in
+// public until 0001 revokes it.
+func TestMigrationRevokesCreateOnPublic(t *testing.T) {
+	ctx, d := testContext(t), testdb.NewEmpty(t)
+	allowed(t, d.Admin, "GRANT CREATE ON SCHEMA public TO PUBLIC")
+	if _, err := db.Migrate(ctx, d.Admin, "test", nil); err != nil {
+		t.Fatal(err)
+	}
+	denied(t, d.App, "CREATE TABLE public.x (id int)")
+}
+
 // AC-2: the SQL helper makes version 7 uuids that sort by creation time.
 func TestUUIDv7SQL(t *testing.T) {
 	ctx, d := testContext(t), testdb.New(t)
