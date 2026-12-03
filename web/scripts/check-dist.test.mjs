@@ -1,0 +1,97 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import { checkBuild, checkContent } from './check-dist.mjs';
+
+const script = fileURLToPath(new URL('./check-dist.mjs', import.meta.url));
+const goodHtml =
+  '<!doctype html><html><head><script type="module" crossorigin src="/assets/a.js"></script>' +
+  '<link rel="stylesheet" href="/assets/a.css"></head><body><div id="root"></div></body></html>';
+
+const created = [];
+afterEach(() => {
+  for (const dir of created.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function dist(files) {
+  const dir = mkdtempSync(join(tmpdir(), 'onm-dist-'));
+  created.push(dir);
+  mkdirSync(join(dir, 'assets'));
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
+  return dir;
+}
+
+describe('checkContent', () => {
+  it.each([
+    ['index.html', '<script src="https://cdn.example.net/x.js"></script>', /absolute URL/],
+    ['index.html', '<link rel="stylesheet" href="//fonts.example.net/css">', /protocol-relative/],
+    ['assets/a.css', '@import url("http://example.net/f.css");', /absolute URL/],
+    ['assets/a.css', 'a{background:url(//img.example.net/x.png)}', /protocol-relative/],
+    ['assets/a.css', 'a{background:url(data:image/png;base64,AA==)}', /data: URL/],
+    ['assets/a.js', 'fetch("https://api.example.net/v1")', /absolute URL/],
+    ['assets/a.js', 'new WebSocket("wss://example.net/ws")', /absolute URL/],
+    ['assets/a.js', 'const u="https:\\/\\/example.net"', /absolute URL/],
+    ['assets/a.js', 'import("//cdn.example.net/m.js")', /protocol-relative/],
+    ['index.html', '<script>run()</script>', /inline <script>/],
+    ['index.html', '<script src="/a.js">run()</script>', /inline <script> content/],
+    ['index.html', '<style>body{}</style>', /inline <style>/],
+    ['index.html', '<div style="color:red"></div>', /inline style/],
+    ['index.html', '<body onload="run()">', /event handler/],
+    ['index.html', '<a href="javascript:run()">x</a>', /javascript: URL/],
+    ['index.html', '<link rel="icon" href="data:,">', /data: URL/],
+    ['assets/icon.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>x()</script></svg>', /inline <script>/],
+    ['assets/a.js', 'eval(code)', /eval\(\)/],
+    ['assets/a.js', 'window.eval(code)', /eval reference/],
+    ['assets/a.js', '(0,eval)(code)', /indirect eval/],
+    ['assets/a.js', 'new Function("return 1")', /new Function/],
+    ['assets/a.js', 'Function("return this")()', /Function\(\) from a string/],
+    ['assets/data.json', '{"u":"https://example.net/"}', /absolute URL/],
+    ['assets/a.js', 'x="https://react.dev.example.net/errors/"', /absolute URL/],
+    ['index.html', '<a href="https://react.dev/errors/1">x</a>', /absolute URL/],
+  ])('rejects %s containing %s', (name, content, expected) => {
+    expect(checkContent(name, content).join('\n')).toMatch(expected);
+  });
+
+  it.each([
+    ['index.html', goodHtml],
+    ['assets/icon.svg', '<svg xmlns="http://www.w3.org/2000/svg"></svg>'],
+    ['assets/a.js', 'const ns="http://www.w3.org/1999/xlink",m="https://react.dev/errors/"+c'],
+    ['assets/a.js', 'obj.eval(x);isFunction("x");const re="//";'],
+    ['assets/a.css', 'a{background:url(/assets/x.png)}'],
+    ['assets/font.woff2', 'https://example.net/ inside a binary font'],
+  ])('accepts %s containing %s', (name, content) => {
+    expect(checkContent(name, content)).toEqual([]);
+  });
+});
+
+describe('checkBuild', () => {
+  it('walks sub-directories', () => {
+    const dir = dist({ 'index.html': goodHtml, 'assets/a.js': 'eval(x)' });
+    expect(checkBuild(dir)).toHaveLength(1);
+  });
+
+  it('checks the source index.html too', () => {
+    const dir = dist({ 'index.html': goodHtml });
+    const source = join(dir, '..', `${dir.split(/[\\/]/).pop()}.source.html`);
+    created.push(source);
+    writeFileSync(source, '<script>inline()</script>');
+    expect(checkBuild(dir, source).join('\n')).toMatch(/inline <script>/);
+  });
+
+  it('fails when there is no build', () => {
+    expect(checkBuild(dist({})).join('\n')).toMatch(/run the build first/);
+  });
+
+  it('exits non-zero from the command line on a bad build and zero on a good one', () => {
+    const bad = dist({ 'index.html': '<script>run()</script>' });
+    const failed = spawnSync(process.execPath, [script, bad], { encoding: 'utf8' });
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toMatch(/inline <script>/);
+
+    const good = dist({ 'index.html': goodHtml });
+    expect(spawnSync(process.execPath, [script, good]).status).toBe(0);
+  });
+});
