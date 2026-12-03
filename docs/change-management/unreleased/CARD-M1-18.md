@@ -1,0 +1,2 @@
+### Added
+- `internal/httpserver` (CARD-M1-18, SEC-016, SEC-017, SEC-018): HTTPS listener (TLS 1.2 or later) with a self-signed ECDSA P-256 certificate generated into the data directory and its SHA-256 fingerprint logged; operator certificates with HSTS; a redirect-only HTTP listener; security headers, correlation id, access log, panic recovery and a 1 MiB body limit with per-route override; static serving of the embedded UI with SPA fallback; graceful shutdown.
