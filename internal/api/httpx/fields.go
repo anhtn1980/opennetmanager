@@ -20,10 +20,20 @@ const (
 	maxNameLength  = 64
 )
 
-func formatOptions() []openapi3.SchemaValidationOption {
+func schemaOptions() []openapi3.SchemaValidationOption {
 	uuid := openapi3.NewRegexpFormatValidator(openapi3.FormatOfStringForUUIDOfRFC4122)
-	return []openapi3.SchemaValidationOption{openapi3.WithStringFormatValidator("uuid", uuid)}
+	// The library formats the text of every schema error while it builds the
+	// error tree, with the schema and the value indented. For a small, deeply
+	// nested body that is gigabytes (SEC-018). The texts are never read here, so
+	// they are replaced; an empty replacement would restore the default.
+	short := func(*openapi3.SchemaError) string { return "schema error" }
+	return []openapi3.SchemaValidationOption{
+		openapi3.WithStringFormatValidator("uuid", uuid),
+		openapi3.SetSchemaErrorMessageCustomizer(short),
+	}
 }
+
+var pointerEscape = strings.NewReplacer("~", "~0", "/", "~1")
 
 // requestProblem classifies an error of openapi3filter.ValidateRequest. It
 // returns nil when the only failure is a missing required If-Match, which is
@@ -89,6 +99,9 @@ func schemaFields(err error, op *operation) []FieldError {
 	var out []FieldError
 	var walk func(error)
 	walk = func(e error) {
+		if len(out) >= maxFieldErrors {
+			return
+		}
 		switch e := e.(type) { //nolint:errorlint // walks the tree level by level
 		case openapi3.MultiError:
 			for _, sub := range e {
@@ -136,10 +149,15 @@ func leafFields(e *openapi3.SchemaError, op *operation) []FieldError {
 			}
 		}
 	case (e.SchemaField == "properties" || e.SchemaField == "additionalProperties") && e.Schema != nil && object != nil:
+		var unknown []string
 		for name := range object {
 			if e.Schema.Properties[name] == nil {
-				add("unknown_member", "is not a member of this object", name)
+				unknown = append(unknown, name)
 			}
+		}
+		slices.Sort(unknown)
+		for _, name := range unknown[:min(len(unknown), maxFieldErrors)] {
+			add("unknown_member", "is not a member of this object", name)
 		}
 	}
 	if len(out) == 0 {
@@ -176,17 +194,19 @@ func message(code string, s *openapi3.Schema) string {
 }
 
 // pointer renders an RFC 6901 pointer. For an operation with secrets it stops
-// before a name the schema does not declare, which is request content.
+// before a segment that is request content: a name the schema does not declare,
+// unless it is an index into a declared array.
 func pointer(op *operation, segments []string) string {
 	var b strings.Builder
-	escape := strings.NewReplacer("~", "~0", "/", "~1")
+	parent := "" // the root of the body
 	for _, s := range segments {
 		if op.secret && !op.names[s] {
-			if _, err := strconv.Atoi(s); err != nil {
+			if _, err := strconv.Atoi(s); err != nil || !op.arrays[parent] {
 				break
 			}
 		}
-		b.WriteString("/" + escape.Replace(truncate(s)))
+		parent = s
+		b.WriteString("/" + pointerEscape.Replace(truncate(s)))
 	}
 	return b.String()
 }

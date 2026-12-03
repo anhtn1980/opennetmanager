@@ -44,7 +44,7 @@ func (v *Validator) checkResponse(w http.ResponseWriter, r *http.Request, next h
 		Options: &openapi3filter.Options{
 			IncludeResponseStatus:   true,
 			MultiError:              true,
-			SchemaValidationOptions: formatOptions(),
+			SchemaValidationOptions: schemaOptions(),
 		},
 	}
 	if err := openapi3filter.ValidateResponse(r.Context(), check); err != nil {

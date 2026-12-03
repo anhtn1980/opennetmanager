@@ -11,7 +11,11 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/anhtn1980/opennetmanager/internal/api/gen/spec"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -42,10 +46,12 @@ type Validator struct {
 
 type operation struct {
 	route routers.Route
-	// secret is set when the body schema has writeOnly members; names then
-	// holds every property name the schema declares.
+	// secret is set when the body schema has writeOnly members. names holds
+	// every property name the schema declares, arrays those that are arrays
+	// ("" for the body itself).
 	secret  bool
 	names   map[string]bool
+	arrays  map[string]bool
 	ifMatch bool // If-Match is a required parameter
 	stream  bool // an event stream, never buffered
 }
@@ -70,11 +76,13 @@ func NewValidator(p *Problems, opts ValidatorOptions) (*Validator, error) {
 	for route, item := range doc.Paths.Map() {
 		for method, o := range item.Operations() {
 			op := &operation{
-				route: routers.Route{Spec: doc, Path: route, PathItem: item, Method: method, Operation: o},
-				names: map[string]bool{},
+				route:  routers.Route{Spec: doc, Path: route, PathItem: item, Method: method, Operation: o},
+				names:  map[string]bool{},
+				arrays: map[string]bool{},
 			}
 			if o.RequestBody != nil {
 				for _, media := range o.RequestBody.Value.Content {
+					markArray(media.Schema, "", op)
 					scanSchema(media.Schema, op, map[*openapi3.Schema]bool{})
 				}
 			}
@@ -106,6 +114,7 @@ func scanSchema(ref *openapi3.SchemaRef, op *operation, seen map[*openapi3.Schem
 	op.secret = op.secret || s.WriteOnly
 	for name, property := range s.Properties {
 		op.names[name] = true
+		markArray(property, name, op)
 		scanSchema(property, op, seen)
 	}
 	for _, list := range []openapi3.SchemaRefs{s.AllOf, s.AnyOf, s.OneOf} {
@@ -115,6 +124,12 @@ func scanSchema(ref *openapi3.SchemaRef, op *operation, seen map[*openapi3.Schem
 	}
 	scanSchema(s.Items, op, seen)
 	scanSchema(s.AdditionalProperties.Schema, op, seen)
+}
+
+func markArray(ref *openapi3.SchemaRef, name string, op *operation) {
+	if ref != nil && ref.Value != nil && (ref.Value.Items != nil || ref.Value.Type.Includes(openapi3.TypeArray)) {
+		op.arrays[name] = true
+	}
 }
 
 // match finds the operation of r and its path parameters.
@@ -204,7 +219,7 @@ func (v *Validator) validateRequest(w http.ResponseWriter, r *http.Request, op *
 			return nil, &Problem{Code: CodeUnsupportedMediaType}
 		}
 		if !wellFormed(body) {
-			return nil, &Problem{Code: CodeInvalidRequest, Detail: "The body is not a single well-formed JSON value with unique member names."}
+			return nil, &Problem{Code: CodeInvalidRequest, Detail: "The body is not a single well-formed UTF-8 JSON value with unique member names."}
 		}
 		check.Header.Set("Content-Type", mediaType)
 	}
@@ -219,7 +234,7 @@ func (v *Validator) validateRequest(w http.ResponseWriter, r *http.Request, op *
 			SkipSettingDefaults: true,
 			// Authentication is a separate step of the chain.
 			AuthenticationFunc:      openapi3filter.NoopAuthenticationFunc,
-			SchemaValidationOptions: formatOptions(),
+			SchemaValidationOptions: schemaOptions(),
 		},
 	}
 	if err := openapi3filter.ValidateRequest(r.Context(), input); err != nil {
@@ -282,10 +297,41 @@ func checkQuery(r *http.Request, op *operation) *Problem {
 	return nil
 }
 
-// wellFormed reports whether data is exactly one JSON value whose objects have
-// no repeated member.
+// hasLoneSurrogate reports whether valid JSON has a \u escape of a surrogate
+// that is not half of a pair. Decoders silently replace it with U+FFFD.
+func hasLoneSurrogate(data []byte) bool {
+	escaped := func(i int) rune {
+		if i+6 > len(data) || data[i] != '\\' || data[i+1] != 'u' {
+			return -1
+		}
+		n, err := strconv.ParseUint(string(data[i+2:i+6]), 16, 16)
+		if err != nil {
+			return -1
+		}
+		return rune(n)
+	}
+	// In valid JSON a backslash only starts an escape inside a string.
+	for i := 0; i < len(data); i++ {
+		if data[i] != '\\' {
+			continue
+		}
+		r := escaped(i)
+		if !utf16.IsSurrogate(r) {
+			i++ // the escaped character
+			continue
+		}
+		if utf16.DecodeRune(r, escaped(i+6)) == unicode.ReplacementChar {
+			return true
+		}
+		i += 11 // both escapes
+	}
+	return false
+}
+
+// wellFormed reports whether data is exactly one JSON value, in text a decoder
+// keeps as sent, whose objects have no repeated member.
 func wellFormed(data []byte) bool {
-	if !json.Valid(data) {
+	if !utf8.Valid(data) || !json.Valid(data) || hasLoneSurrogate(data) {
 		return false
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
