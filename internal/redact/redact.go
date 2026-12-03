@@ -31,6 +31,7 @@ var errInvalidJSON = errors.New("redact: input is not a single valid JSON value"
 // stems are matched against normalised keys (lower case, no separators).
 var stems = []string{
 	"password", "passwd", "passphrase", "community", "authkey", "privkey",
+	"authpass", "privpass",
 	"privatekey", "presharedkey", "masterkey", "apikey", "token", "secret",
 	"authorization", "cookie", "onmsession", // the session cookie name
 }

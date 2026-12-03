@@ -13,7 +13,7 @@ var (
 	credentials = regexp.MustCompile(`(?i)\b(bearer[ \t]+)[A-Za-z0-9._~+/=\-]{8,}|\b(basic[ \t]+)[A-Za-z0-9+/=]{16,}`)
 	urlPassword = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\-]*://[^\s/:@"']*:)[^\s/"']+@`)
 	// A key containing a stem, then ":" or "=", allowing (escaped) quotes.
-	assignment = regexp.MustCompile(`(?i)([a-z0-9_.\-]*(?:pass(?:word|wd|phrase)|community|(?:auth|priv|private|preshared|pre_shared|master|api)[_\-]?key|token|secret|authorization|cookie|onm_session|pwd|psk)[a-z0-9_.\-]*)(?:\\*["'])?[ \t]*(?::=|=>|[:=])[ \t]*`)
+	assignment = regexp.MustCompile(`(?i)([a-z0-9_.\-]*(?:pass(?:word|wd|phrase)|(?:auth|priv)[_.\-]?pass|community|(?:auth|priv|private|preshared|pre_shared|master|api)[_\-]?key|token|secret|authorization|cookie|onm_session|pwd|psk)[a-z0-9_.\-]*)(?:\\*["'])?[ \t]*(?::=|=>|[:=])[ \t]*`)
 )
 
 // String applies the pattern-based rules to free text.
@@ -79,8 +79,9 @@ func valueSpan(s string, i int, key string) (int, int) {
 	}
 	// Header-like values and passphrases may contain spaces: take the line.
 	stop := " \t\r\n&"
-	for _, whole := range []string{"authorization", "cookie", "passphrase"} {
-		if strings.Contains(key, whole) {
+	name := separators.Replace(key)
+	for _, whole := range []string{"authorization", "cookie", "passphrase", "authpass", "privpass"} {
+		if strings.Contains(name, whole) {
 			stop = "\r\n"
 		}
 	}
