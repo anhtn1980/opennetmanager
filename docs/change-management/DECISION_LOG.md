@@ -24,5 +24,6 @@
 
 | D-019 | SPEC-005 OpenAPI v0 approved; OQ-1…16 accepted (step-up not available to API tokens, `auth.viewer_export`, single-site guard) | Accepted | [ADR-016](adr/ADR-016-spec-005-decisions.md) |
 | D-020 | M1 plan approved (50 cards, 9 waves); OQ-M1-01…18 accepted as recommended | Accepted | [ADR-017](adr/ADR-017-m1-implementation-decisions.md) |
+| D-021 | `onm_maint` manages partitions by owning the partitioned parents (option A); no default `DELETE` | Accepted | [ADR-018](adr/ADR-018-maintenance-role-partitions.md) |
 
 Material decisions require an ADR in `adr/` documenting context, options, decision, consequences and status.

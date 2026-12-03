@@ -1,11 +1,12 @@
 # Current Status
 
-**As of:** 2026-12-02
-**Phase:** M1 planned — ready to implement (wave 0)
-**Work mode:** Specs; no implementation yet
+**As of:** 2026-12-03
+**Phase:** M1 in progress (7 of 50 cards merged)
+**Work mode:** Parallel implementation under task cards
 **Repository:** `anhtn1980/opennetmanager`
 
 ## Completed
+- M1 cards 01 (repo skeleton), 02 (CI), 04 (PostgreSQL migrations, ADR-018), 05 (OpenAPI toolchain), 09 (config), 10 (logging and redaction) and 17 (metrics) merged on 2026-12-03.
 - M1 plan merged (PR #9): 50 cards, 9 waves, 25 G0 and 25 G1; 50 GitHub issues (#10–#59) and 28 labels created; ADR-017 accepted.
 - M0 documentation foundation.
 - Design review 2026-12, PRD v0.1, ADR-001…015, agent workflow, roadmap v2, Apache-2.0 `LICENSE`/`NOTICE`.
@@ -23,12 +24,12 @@
 - Rollups: hourly for 90 days, daily for 13 months. The master key is read from a file only. The audit log is hash-chained from M1.
 
 ## Verification evidence
-- SPEC-005 (session report): Redocly, Spectral and swagger-parser pass; the TypeScript client compiles. Go codegen and the Prism mock were not run.
-- SPEC-003: `protoc` (libprotoc 35.1) compiled all protos and `jsonschema` validated the schemas and examples (reported by the spec session). `buf lint`/`buf breaking` were not run.
-- No CI exists yet; no application tests exist.
+- CI on `main` at 858ccd3: `ci-go`, `ci-integration` and `ci-api` succeeded (2026-12-03).
+- PR #67 integration job: 26 integration tests ran and passed against PostgreSQL (Reviewer report).
+- Not run yet: vulnerability and licence scans (CARD-M1-07), `buf` on the protos (CARD-M1-06).
 
 ## Not yet implemented
-No application code, CI, database, plugins or UI.
+Authentication, API server, vault, audit, web UI, collectors and deployment are not implemented; there is no runnable server beyond `version` and `migrate`.
 
 ## Current instruction
-Start M1 wave 0 (CARD-M1-01, issue #10), then wave 1 (CARD-M1-02…11 and 17; issues #11–#20 and #26) with 4–6 implementer agents at a time. M1 plan: [M1_PLAN.md](../plans/m1/M1_PLAN.md); decisions: [ADR-017](../change-management/adr/ADR-017-m1-implementation-decisions.md). 50 issues exist (#10–#59, card N = issue #(N+9)).
+Continue M1: see [NEXT_ACTIONS.md](NEXT_ACTIONS.md).
