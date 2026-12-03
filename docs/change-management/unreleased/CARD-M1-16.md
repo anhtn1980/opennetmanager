@@ -1,0 +1,3 @@
+### Added
+- Settings service and registry (`internal/platform/settings`): modules register typed keys with a JSON schema and default; the API view (`Get`/`List`/`Set`) hides internal keys; writes record `updated_by`, are reported to an audit sink as `settings.update` (a failing sink rolls the change back), refresh the in-process cache and notify subscribers (CARD-M1-16, SEC-040).
+- Initial settings: `auth.viewer_export` (off), `auth.session.idle_minutes` (30; 5–120), `auth.session.absolute_hours` (12; 1–24), `retention.audit_months` (13; minimum 12), `telemetry.update_check` (off, SEC-064), and the internal `instance.id`, `setup.completed` and `setup.token_hash`.
