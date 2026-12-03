@@ -102,11 +102,13 @@ func (s *Server) readUI(name string) ([]byte, bool) {
 }
 
 // redirectHandler sends every request to the same host and URL over HTTPS. It
-// never serves content (SEC-016).
+// never serves content (SEC-016). The redirect is temporary and not stored, so
+// that a wrong target does not outlive its correction in browser caches.
 func redirectHandler(port string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Pattern = routeRedirect
 		w.Header().Set("Connection", "close")
+		w.Header().Set("Cache-Control", "no-store")
 		host := r.Host
 		if h, _, err := net.SplitHostPort(host); err == nil {
 			host = h
@@ -131,7 +133,7 @@ func redirectHandler(port string) http.Handler {
 			target += "?" + r.URL.RawQuery
 		}
 		w.Header().Set("Location", "https://"+host+target)
-		w.WriteHeader(http.StatusPermanentRedirect)
+		w.WriteHeader(http.StatusTemporaryRedirect)
 	})
 }
 

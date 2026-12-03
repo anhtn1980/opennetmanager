@@ -28,10 +28,11 @@ const (
 	routeUnmatched = "unmatched"
 )
 
-// chain wraps next in the transport middleware, outermost first: security
-// headers, correlation id, access log, panic recovery, body limit.
-func (s *Server) chain(next http.Handler, sendHSTS bool) http.Handler {
-	return securityHeaders(sendHSTS, correlationID(s.accessLog(s.recoverPanic(s.limitBody(next)))))
+// chain wraps next in the middleware of both listeners, outermost first:
+// security headers, correlation id, access log, panic recovery. The HTTPS
+// listener adds the body limit inside it.
+func (s *Server) chain(sendHSTS bool, next http.Handler) http.Handler {
+	return securityHeaders(sendHSTS, correlationID(s.accessLog(s.recoverPanic(next))))
 }
 
 // securityHeaders sets the headers of SEC-017 (and HSTS, SEC-016) before

@@ -34,6 +34,12 @@ func (s *syncBuffer) Write(p []byte) (int, error) {
 	return s.b.Write(p)
 }
 
+func (s *syncBuffer) Reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.b.Reset()
+}
+
 func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -218,7 +224,7 @@ func TestRedirectListenerNeverServesContent(t *testing.T) {
 		}
 		body, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
-		want := http.StatusPermanentRedirect
+		want := http.StatusTemporaryRedirect
 		if c.want == "" {
 			want = http.StatusBadRequest
 		}
@@ -226,7 +232,10 @@ func TestRedirectListenerNeverServesContent(t *testing.T) {
 			t.Errorf("%s %s host %q: %d %q, want %d %q", c.method, c.url, c.host,
 				resp.StatusCode, resp.Header.Get("Location"), want, c.want)
 		}
-		if want == http.StatusPermanentRedirect && len(body) != 0 {
+		if resp.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: Cache-Control %q", c.url, resp.Header.Get("Cache-Control"))
+		}
+		if want == http.StatusTemporaryRedirect && len(body) != 0 {
 			t.Errorf("%s: body %q", c.url, body)
 		}
 		if resp.Header.Get("Content-Security-Policy") != contentSecurityPolicy || resp.Header.Get("Strict-Transport-Security") != "" {
@@ -234,6 +243,34 @@ func TestRedirectListenerNeverServesContent(t *testing.T) {
 		}
 	}
 	if out := logs.String(); !strings.Contains(out, `"route":"redirect"`) || strings.Contains(out, "s3cr3t") {
+		t.Errorf("access log: %s", out)
+	}
+}
+
+// The redirect listener has no body limit: a large request is redirected too,
+// without its body being asked for.
+func TestRedirectIgnoresBodySize(t *testing.T) {
+	logs := &syncBuffer{}
+	s := newServer(t, testOptions(t, logs))
+	start(t, s)
+	body := &countingReader{size: 64 << 20}
+	req, err := http.NewRequest("POST", "http://"+s.RedirectAddr().String()+"/api/v1/echo", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.ContentLength = int64(body.size)
+	req.Header.Set("Expect", "100-continue")
+	tr := &http.Transport{ExpectContinueTimeout: 10 * time.Second}
+	defer tr.CloseIdleConnections()
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusTemporaryRedirect || body.read != 0 {
+		t.Errorf("status %d, client sent %d bytes", resp.StatusCode, body.read)
+	}
+	if out := logs.String(); !strings.Contains(out, `"route":"redirect","status":307`) {
 		t.Errorf("access log: %s", out)
 	}
 }

@@ -30,8 +30,12 @@ const (
 	keyName  = "server.key"
 )
 
-// certValidity is the lifetime of a generated certificate.
+// certValidity is the lifetime of a generated certificate, from NotBefore to
+// NotAfter; some clients refuse server certificates valid for more than 825 days.
 const certValidity = 825 * 24 * time.Hour
+
+// writePEM is replaced in tests to interrupt writing a pair.
+var writePEM = writeFile
 
 type certificate struct {
 	tls         tls.Certificate
@@ -59,7 +63,8 @@ func loadCertificate(c config.TLS, dataDir string, log *slog.Logger, now time.Ti
 	dir := filepath.Join(dataDir, tlsDir)
 	certFile, keyFile := filepath.Join(dir, certName), filepath.Join(dir, keyName)
 
-	// The certificate is written last: without it there is no complete pair.
+	// The certificate is removed before a new key is written and is written
+	// last: without it there is no complete pair, and one is generated.
 	_, err := os.Stat(certFile)
 	switch {
 	case err == nil:
@@ -90,10 +95,14 @@ func loadCertificate(c config.TLS, dataDir string, log *slog.Logger, now time.Ti
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return certificate{}, fmt.Errorf("create TLS directory: %w", err)
 	}
-	if err := writeFile(keyFile, keyPEM, 0o600); err != nil {
+	// An expired certificate must not remain next to the new key.
+	if err := os.Remove(certFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return certificate{}, fmt.Errorf("remove the old TLS certificate: %w", err)
+	}
+	if err := writePEM(keyFile, keyPEM, 0o600); err != nil {
 		return certificate{}, fmt.Errorf("write TLS key: %w", err)
 	}
-	if err := writeFile(certFile, certPEM, 0o644); err != nil {
+	if err := writePEM(certFile, certPEM, 0o644); err != nil {
 		return certificate{}, fmt.Errorf("write TLS certificate: %w", err)
 	}
 	pair, err := loadPair(certFile, keyFile)
@@ -160,12 +169,13 @@ func generate(hosts []string, now time.Time) (certPEM, keyPEM []byte, err error)
 	if err != nil {
 		return nil, nil, err
 	}
+	// Starting in the past tolerates clients whose clock is slightly behind.
+	notBefore := now.Add(-time.Hour)
 	template := &x509.Certificate{
-		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: "OpenNetManager self-signed"},
-		// Tolerates clients whose clock is slightly behind.
-		NotBefore:             now.Add(-time.Hour),
-		NotAfter:              now.Add(certValidity),
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: "OpenNetManager self-signed"},
+		NotBefore:             notBefore,
+		NotAfter:              notBefore.Add(certValidity),
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,

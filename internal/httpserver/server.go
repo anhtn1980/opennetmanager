@@ -136,14 +136,24 @@ func New(o Options) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("httpserver: %w", err)
 	}
-	o.Logger.Info("TLS certificate ready",
+	announce(o.Logger, "TLS certificate ready",
 		"tls_certificate_sha256", cert.fingerprint,
 		"operator_certificate", cert.operator,
 		"generated_now", cert.generated)
 
 	s := &Server{opts: o, log: o.Logger, cert: cert}
-	s.handler = s.chain(s.dispatch(), cert.operator)
+	s.handler = s.chain(cert.operator, s.limitBody(s.dispatch()))
 	return s, nil
+}
+
+// announce writes an info record whatever the configured log level: the
+// fingerprint is the only first-use check of a self-signed certificate and must
+// reach the console (SEC-016, RR-07). Handing the record to the handler skips
+// the level filter but keeps redaction and the logger's attributes.
+func announce(log *slog.Logger, msg string, args ...any) {
+	r := slog.NewRecord(time.Now(), slog.LevelInfo, msg, 0)
+	r.Add(args...)
+	_ = log.Handler().Handle(context.Background(), r)
 }
 
 // CertificateFingerprint is the SHA-256 fingerprint of the serving certificate
@@ -178,7 +188,8 @@ func (s *Server) Listen() error {
 		_, port, _ = net.SplitHostPort(ln.Addr().String())
 	}
 	s.redirectLn = rln
-	s.redirect = s.newHTTPServer(s.chain(redirectHandler(port), false))
+	// No body limit: the redirect never reads the body and only redirects.
+	s.redirect = s.newHTTPServer(s.chain(false, redirectHandler(port)))
 	return nil
 }
 

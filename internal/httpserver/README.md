@@ -15,7 +15,7 @@ The package imports neither `internal/api/httpx` nor `web`; both are injected.
 
 ## Middleware order
 
-Outermost first. The same chain (without HSTS) wraps the redirect listener.
+Outermost first. Layers 1–4 also wrap the redirect listener (without HSTS); it has no body limit.
 
 | # | Layer | Behaviour |
 |---|---|---|
@@ -40,10 +40,10 @@ The route is `r.Pattern` as set by `http.ServeMux`. Middleware that replaces the
 ## TLS (SEC-016, RR-07)
 
 - TLS 1.2 or later.
-- Without `tls.cert_file`/`tls.key_file`, an ECDSA P-256 certificate valid for 825 days is generated in `<data_dir>/tls/server.crt` and `server.key` (mode 0600), with the names of `tls.hosts`. It is reused on later starts; delete both files to generate a new one (for example after changing `tls.hosts`). An expired generated certificate is replaced at start, with a warning.
-- The SHA-256 fingerprint is logged at every start and returned by `CertificateFingerprint()` for `SystemInfo.tls_certificate_sha256`. Compare it before accepting the browser warning, or install an operator certificate.
+- Without `tls.cert_file`/`tls.key_file`, an ECDSA P-256 certificate valid for 825 days (NotBefore, one hour in the past, to NotAfter) is generated in `<data_dir>/tls/server.crt` and `server.key` (mode 0600), with the names of `tls.hosts`. It is reused on later starts; delete both files to generate a new one (for example after changing `tls.hosts`). An expired generated certificate is replaced at start, with a warning.
+- The SHA-256 fingerprint is logged at every start, whatever `log.level` is set to, and returned by `CertificateFingerprint()` for `SystemInfo.tls_certificate_sha256`. Compare it before accepting the browser warning, or install an operator certificate.
 - A certificate is read once; restart the server after replacing it.
-- The HTTP listener answers `308` to `https://<requested host>:<port><url>` and nothing else. `<port>` is that of the HTTPS listener unless `Options.RedirectPort` is set.
+- The HTTP listener answers `307` (with `Cache-Control: no-store`) to `https://<requested host>:<port><url>`, or `400` for an unusable `Host`, and nothing else. `<port>` is that of the HTTPS listener unless `Options.RedirectPort` is set.
 
 ## UI
 

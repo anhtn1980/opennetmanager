@@ -3,7 +3,9 @@ package httpserver
 import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"errors"
 	"io/fs"
+	"log/slog"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -50,6 +52,9 @@ func TestGeneratedCertificate(t *testing.T) {
 	}
 	if !cert.generated || cert.operator || !fingerprintRE.MatchString(cert.fingerprint) {
 		t.Errorf("%v %v %q", cert.generated, cert.operator, cert.fingerprint)
+	}
+	if got := leaf.NotAfter.Sub(leaf.NotBefore); got > 825*24*time.Hour || !leaf.NotBefore.Before(now) {
+		t.Errorf("valid for %v from %v", got, leaf.NotBefore)
 	}
 
 	again, logs := load(t, hosts, dir, now)
@@ -124,6 +129,28 @@ func TestBrokenGeneratedPair(t *testing.T) {
 	}
 }
 
+// A renewal interrupted between the two files must not leave a pair that stops
+// every later start.
+func TestInterruptedRenewal(t *testing.T) {
+	dir, now := t.TempDir(), time.Now()
+	load(t, hosts, dir, now)
+	later := now.Add(certValidity)
+	writePEM = func(name string, data []byte, mode os.FileMode) error {
+		if filepath.Base(name) == certName {
+			return errors.New("disk full")
+		}
+		return writeFile(name, data, mode)
+	}
+	t.Cleanup(func() { writePEM = writeFile })
+	if _, err := loadCertificate(hosts, dir, logging.New(&syncBuffer{}, logging.Options{}), later); err == nil {
+		t.Fatal("write failure not reported")
+	}
+	writePEM = writeFile
+	if cert, _ := load(t, hosts, dir, later); !cert.generated {
+		t.Error("not regenerated")
+	}
+}
+
 func TestOperatorCertificateAndHSTS(t *testing.T) {
 	src := t.TempDir()
 	made, _ := load(t, hosts, src, time.Now())
@@ -164,6 +191,36 @@ func TestFingerprintIsLogged(t *testing.T) {
 	if want := `"tls_certificate_sha256":"` + s.CertificateFingerprint() + `"`; !strings.Contains(logs.String(), want) {
 		t.Errorf("log lacks %s: %s", want, logs)
 	}
+}
+
+// The fingerprint reaches the console at the strictest log level too, on first
+// start, on later starts and after a renewal.
+func TestFingerprintIsLoggedAtErrorLevel(t *testing.T) {
+	logs := &syncBuffer{}
+	o := testOptions(t, logs)
+	o.Logger = logging.New(logs, logging.Options{Level: slog.LevelError, Component: "httpserver"})
+	check := func(when string, s *Server) {
+		t.Helper()
+		out := logs.String()
+		for _, want := range []string{`"tls_certificate_sha256":"` + s.CertificateFingerprint() + `"`, `"component":"httpserver"`} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: log lacks %s: %s", when, want, out)
+			}
+		}
+	}
+	first := newServer(t, o)
+	check("first start", first)
+	logs.Reset()
+	check("later start", newServer(t, o))
+
+	o.DataDir = t.TempDir()
+	expired, _ := load(t, hosts, o.DataDir, time.Now().Add(-certValidity))
+	logs.Reset()
+	renewed := newServer(t, o)
+	if renewed.CertificateFingerprint() == expired.fingerprint {
+		t.Fatal("not renewed")
+	}
+	check("after renewal", renewed)
 }
 
 func TestFingerprintFormat(t *testing.T) {
