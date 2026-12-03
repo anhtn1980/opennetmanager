@@ -29,6 +29,9 @@ const mergePatch = "application/merge-patch+json"
 // so these fields are generated as json.RawMessage.
 type nullableField struct{ Schema, Property string }
 
+// generatedField is where a nullableField ended up in the generated code.
+type generatedField struct{ Tag, Name string }
+
 func generate(root string) error {
 	raw, err := os.ReadFile(filepath.Join(root, specPath))
 	if err != nil {
@@ -43,7 +46,10 @@ func generate(root string) error {
 	if err != nil {
 		return err
 	}
-	fields := mergePatchNullables(doc)
+	fields, err := mergePatchNullables(doc)
+	if err != nil {
+		return err
+	}
 
 	tmp, err := os.MkdirTemp("", "apigen-*")
 	if err != nil {
@@ -63,14 +69,14 @@ func generate(root string) error {
 	if err := os.RemoveAll(out); err != nil {
 		return err
 	}
-	found := map[nullableField]bool{}
+	found := map[nullableField]generatedField{}
 	for _, tag := range tags {
 		if err := generateTag(tmp, out, input, overlay, tag, fields, found); err != nil {
 			return fmt.Errorf("tag %s: %w", tag, err)
 		}
 	}
 	for _, f := range fields {
-		if !found[f] {
+		if _, ok := found[f]; !ok {
 			return fmt.Errorf("merge-patch field %s.%s was not generated as json.RawMessage", f.Schema, f.Property)
 		}
 	}
@@ -81,7 +87,7 @@ func generate(root string) error {
 	if err := os.WriteFile(filepath.Join(out, ".gitattributes"), []byte("* text eol=lf\n"), 0o644); err != nil {
 		return err
 	}
-	return writeIndex(out, tags)
+	return writeIndex(out, tags, fields, found)
 }
 
 // operationTags returns the declared tags that have operations, in declaration
@@ -113,22 +119,28 @@ func operationTags(doc *openapi3.T) ([]string, error) {
 	return tags, nil
 }
 
-func mergePatchNullables(doc *openapi3.T) []nullableField {
+// mergePatchNullables fails on a merge-patch body it cannot analyse, because
+// skipping one would silently generate pointers.
+func mergePatchNullables(doc *openapi3.T) ([]nullableField, error) {
 	seen := map[nullableField]bool{}
-	for _, item := range doc.Paths.Map() {
-		for _, op := range item.Operations() {
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
 			if op.RequestBody == nil || op.RequestBody.Value == nil {
 				continue
 			}
 			media := op.RequestBody.Value.Content[mergePatch]
-			if media == nil || media.Schema == nil {
+			if media == nil {
 				continue
+			}
+			if media.Schema == nil || media.Schema.Value == nil {
+				return nil, fmt.Errorf("%s %s: merge-patch body without a schema", method, path)
 			}
 			name, ok := strings.CutPrefix(media.Schema.Ref, "#/components/schemas/")
-			if !ok || media.Schema.Value == nil {
-				continue
+			schema := media.Schema.Value
+			if !ok || len(schema.AllOf)+len(schema.OneOf)+len(schema.AnyOf) > 0 {
+				return nil, fmt.Errorf("%s %s: merge-patch body must be a $ref to a component schema without allOf, oneOf or anyOf", method, path)
 			}
-			for prop, ref := range media.Schema.Value.Properties {
+			for prop, ref := range schema.Properties {
 				if ref.Value != nil && isNullable(ref.Value) {
 					seen[nullableField{name, prop}] = true
 				}
@@ -142,7 +154,7 @@ func mergePatchNullables(doc *openapi3.T) []nullableField {
 	sort.Slice(fields, func(i, j int) bool {
 		return fields[i].Schema+"."+fields[i].Property < fields[j].Schema+"."+fields[j].Property
 	})
-	return fields
+	return fields, nil
 }
 
 func isNullable(s *openapi3.Schema) bool {
@@ -188,7 +200,7 @@ func writeYAML(path string, v any) error {
 	return os.WriteFile(path, b, 0o600)
 }
 
-func generateTag(tmp, out, input, overlay, tag string, fields []nullableField, found map[nullableField]bool) error {
+func generateTag(tmp, out, input, overlay, tag string, fields []nullableField, found map[nullableField]generatedField) error {
 	dir := filepath.Join(out, tag)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -218,7 +230,7 @@ func generateTag(tmp, out, input, overlay, tag string, fields []nullableField, f
 	if err != nil {
 		return err
 	}
-	collectRawFields(parsed, fields, found)
+	collectRawFields(parsed, tag, fields, found)
 	stub, err := unimplemented(fset, parsed, tag)
 	if err != nil {
 		return err
@@ -228,7 +240,7 @@ func generateTag(tmp, out, input, overlay, tag string, fields []nullableField, f
 
 // collectRawFields records which merge-patch fields came out as json.RawMessage.
 // A field whose schema is not part of this tag is simply not found here.
-func collectRawFields(file *ast.File, fields []nullableField, found map[nullableField]bool) {
+func collectRawFields(file *ast.File, tag string, fields []nullableField, found map[nullableField]generatedField) {
 	ast.Inspect(file, func(n ast.Node) bool {
 		spec, ok := n.(*ast.TypeSpec)
 		if !ok {
@@ -244,8 +256,8 @@ func collectRawFields(file *ast.File, fields []nullableField, found map[nullable
 				continue
 			}
 			for _, f := range fields {
-				if f.Schema == spec.Name.Name && strings.Contains(field.Tag.Value, `json:"`+f.Property+`,omitempty"`) {
-					found[f] = true
+				if f.Schema == spec.Name.Name && strings.Contains(field.Tag.Value, `json:"`+f.Property+`,omitempty"`) && len(field.Names) == 1 {
+					found[f] = generatedField{tag, field.Names[0].Name}
 				}
 			}
 		}
@@ -305,18 +317,14 @@ func unimplemented(fset *token.FileSet, file *ast.File, pkg string) ([]byte, err
 			m.Names[0].Name, m.Names[0].Name, strings.TrimPrefix(sig.String(), "func"))
 	}
 
-	var lines []string
-	for line := range needed {
-		if line == "" {
-			return nil, fmt.Errorf("unresolved import in ServerInterface")
-		}
-		lines = append(lines, "\t"+line)
+	block, err := importBlock(needed)
+	if err != nil {
+		return nil, err
 	}
-	sort.Strings(lines)
 
 	var b bytes.Buffer
 	b.WriteString(header)
-	fmt.Fprintf(&b, "package %s\n\nimport (\n%s\n)\n\n", pkg, strings.Join(lines, "\n"))
+	fmt.Fprintf(&b, "package %s\n\nimport (\n%s)\n\n", pkg, block)
 	b.WriteString(`// Unimplemented is a ServerInterface whose every operation answers 501. Handler
 // sets the response (for example a problem document); nil sends a bare 501.
 type Unimplemented struct {
@@ -335,6 +343,42 @@ func (u Unimplemented) respond(w http.ResponseWriter, r *http.Request) {
 `)
 	b.Write(methods.Bytes())
 	return format.Source(b.Bytes())
+}
+
+// importBlock renders import lines the way goimports groups them: the standard
+// library, a blank line, then everything else, each sorted by path.
+func importBlock(lines map[string]bool) (string, error) {
+	var std, other []string
+	for line := range lines {
+		if line == "" {
+			return "", fmt.Errorf("unresolved import in ServerInterface")
+		}
+		first, _, _ := strings.Cut(importPath(line), "/")
+		if strings.Contains(first, ".") {
+			other = append(other, line)
+		} else {
+			std = append(std, line)
+		}
+	}
+	var b strings.Builder
+	for _, group := range [][]string{std, other} {
+		if len(group) == 0 {
+			continue
+		}
+		slices.SortFunc(group, func(x, y string) int { return strings.Compare(importPath(x), importPath(y)) })
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		for _, line := range group {
+			b.WriteString("\t" + line + "\n")
+		}
+	}
+	return b.String(), nil
+}
+
+// importPath returns the unquoted path of an import line with optional alias.
+func importPath(line string) string {
+	return strings.Trim(line[strings.Index(line, `"`):], `"`)
 }
 
 func writeSpecPackage(out string, raw []byte) error {
@@ -376,7 +420,7 @@ func Load() (*openapi3.T, error) {
 
 // writeIndex emits the package doc and a test that mounts every group on one
 // ServeMux and compares the registered routes with the embedded document.
-func writeIndex(out string, tags []string) error {
+func writeIndex(out string, tags []string, fields []nullableField, found map[nullableField]generatedField) error {
 	doc := header + `// Package gen holds the code generated from api/openapi.yaml: one package per
 // OpenAPI tag (types, std net/http server and strict-server interface) and the
 // embedded document in package spec. Regenerate with "make api-gen".
@@ -396,11 +440,10 @@ package gen
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
+` + mergePatchImports(fields) + `
 ` + imports.String() + `)
 
 type recorder struct {
@@ -441,19 +484,6 @@ func TestRoutesMatchSpec(t *testing.T) {
 	}
 }
 
-// RFC 7396: a handler must tell an absent member from null.
-func TestMergePatchKeepsNull(t *testing.T) {
-	for body, want := range map[string]string{` + "`" + `{}` + "`" + `: "", ` + "`" + `{"email":null}` + "`" + `: "null", ` + "`" + `{"email":"a@example.net"}` + "`" + `: ` + "`" + `"a@example.net"` + "`" + `} {
-		var patch auth.MeUpdate
-		if err := json.Unmarshal([]byte(body), &patch); err != nil {
-			t.Fatal(err)
-		}
-		if got := string(patch.Email); got != want {
-			t.Errorf("%s: email = %q, want %q", body, got, want)
-		}
-	}
-}
-
 func TestUnimplementedAnswers501(t *testing.T) {
 	rec := httptest.NewRecorder()
 	mountAll().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
@@ -461,8 +491,48 @@ func TestUnimplementedAnswers501(t *testing.T) {
 		t.Fatalf("status = %d, want 501", rec.Code)
 	}
 }
-`
+` + mergePatchTest(fields, found)
 	return writeGo(filepath.Join(out, "gen_test.go"), test)
+}
+
+func mergePatchImports(fields []nullableField) string {
+	if len(fields) == 0 {
+		return ""
+	}
+	return "\t\"encoding/json\"\n\t\"reflect\"\n"
+}
+
+// mergePatchTest checks every json.RawMessage merge-patch field: RFC 7396
+// needs an absent member and null to stay distinct.
+func mergePatchTest(fields []nullableField, found map[nullableField]generatedField) string {
+	if len(fields) == 0 {
+		return ""
+	}
+	var cases strings.Builder
+	for _, f := range fields {
+		g := found[f]
+		fmt.Fprintf(&cases, "\t\t{new(%s.%s), %q, %q},\n", g.Tag, f.Schema, g.Name, f.Property)
+	}
+	return `
+func TestMergePatchKeepsNull(t *testing.T) {
+	for _, tc := range []struct {
+		target          any
+		field, property string
+	}{
+` + cases.String() + `	} {
+		value := reflect.ValueOf(tc.target).Elem()
+		for body, want := range map[string]string{"{}": "", ` + "`" + `{"` + "`" + ` + tc.property + ` + "`" + `":null}` + "`" + `: "null"} {
+			value.SetZero()
+			if err := json.Unmarshal([]byte(body), tc.target); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(value.FieldByName(tc.field).Bytes()); got != want {
+				t.Errorf("%s with %s: %s = %q, want %q", value.Type(), body, tc.field, got, want)
+			}
+		}
+	}
+}
+`
 }
 
 func writeGo(path, src string) error {

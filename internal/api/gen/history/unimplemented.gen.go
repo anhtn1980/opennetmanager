@@ -3,8 +3,9 @@
 package history
 
 import (
-	openapi_types "github.com/oapi-codegen/runtime/types"
 	"net/http"
+
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Unimplemented is a ServerInterface whose every operation answers 501. Handler

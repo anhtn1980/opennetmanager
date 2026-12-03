@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/anhtn1980/opennetmanager/internal/api/gen/audit"
@@ -88,23 +89,37 @@ func TestRoutesMatchSpec(t *testing.T) {
 	}
 }
 
-// RFC 7396: a handler must tell an absent member from null.
-func TestMergePatchKeepsNull(t *testing.T) {
-	for body, want := range map[string]string{`{}`: "", `{"email":null}`: "null", `{"email":"a@example.net"}`: `"a@example.net"`} {
-		var patch auth.MeUpdate
-		if err := json.Unmarshal([]byte(body), &patch); err != nil {
-			t.Fatal(err)
-		}
-		if got := string(patch.Email); got != want {
-			t.Errorf("%s: email = %q, want %q", body, got, want)
-		}
-	}
-}
-
 func TestUnimplementedAnswers501(t *testing.T) {
 	rec := httptest.NewRecorder()
 	mountAll().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("status = %d, want 501", rec.Code)
+	}
+}
+
+func TestMergePatchKeepsNull(t *testing.T) {
+	for _, tc := range []struct {
+		target          any
+		field, property string
+	}{
+		{new(inventory.DeviceUpdate), "LocationId", "location_id"},
+		{new(discovery.DiscoveryScopeUpdate), "CollectorId", "collector_id"},
+		{new(discovery.DiscoveryScopeUpdate), "Schedule", "schedule"},
+		{new(endpoints.EndpointUpdate), "DisplayName", "display_name"},
+		{new(sites.LocationUpdate), "ParentId", "parent_id"},
+		{new(auth.MeUpdate), "Email", "email"},
+		{new(sites.SiteUpdate), "Address", "address"},
+		{new(users.UserUpdate), "Email", "email"},
+	} {
+		value := reflect.ValueOf(tc.target).Elem()
+		for body, want := range map[string]string{"{}": "", `{"` + tc.property + `":null}`: "null"} {
+			value.SetZero()
+			if err := json.Unmarshal([]byte(body), tc.target); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(value.FieldByName(tc.field).Bytes()); got != want {
+				t.Errorf("%s with %s: %s = %q, want %q", value.Type(), body, tc.field, got, want)
+			}
+		}
 	}
 }

@@ -54,6 +54,9 @@ api-gen-check: api-gen
 	git diff --exit-code --stat -- $(API_GEN_DIRS)
 	@new="$$(git ls-files --others --exclude-standard -- $(API_GEN_DIRS))"; \
 	if [ -n "$$new" ]; then echo "generated files not committed:"; echo "$$new"; exit 1; fi
+	@# internal/api/gen is recreated on every run; web/src/api/gen is not.
+	@extra="$$(git ls-files -- web/src/api/gen | grep -v -x -F -e $(API_TS) -e web/src/api/gen/.gitattributes || true)"; \
+	if [ -n "$$extra" ]; then echo "files the generator does not write:"; echo "$$extra"; exit 1; fi
 	$(MAKE) --no-print-directory api-ts-check
 
 # PR_LABELS (comma separated) comes from the environment.

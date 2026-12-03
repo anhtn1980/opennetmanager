@@ -34,6 +34,8 @@ The mock enforces the contract's security schemes: authenticated operations need
 - Every operation must have exactly one declared tag; generation fails otherwise.
 - `<tag>.HandlerFromMux(<tag>.Unimplemented{Handler: h}, mux)` serves a group that has no handlers yet. `h` writes the response; nil sends a bare `501`. The contract defines no problem code for 501.
 - Request validation is not done by the generated code; it belongs to the validation middleware (CARD-M1-19).
+- **The wiring must supply both strict-server error handlers** (`NewStrictHandlerWithOptions` with `RequestErrorHandlerFunc` and `ResponseErrorHandlerFunc`). The generated defaults, used by `NewStrictHandler` and by nil handlers, answer plain text instead of problem+json, and a 500 exposes the internal error string. The same applies to the `ErrorHandlerFunc` of the parameter-binding wrapper (`HandlerWithOptions`).
+- A merge-patch body must be a `$ref` to a component schema without top-level `allOf`, `oneOf` or `anyOf`; generation fails otherwise.
 
 ### JSON Merge Patch bodies
 
@@ -51,7 +53,7 @@ A Go pointer cannot tell an absent member from `null`, which RFC 7396 needs. The
 
 ## Supply chain (SEC-080)
 
-Versions are pinned in `go.mod`/`go.sum` and `package.json`/`package-lock.json`. `npm ci` runs with `--ignore-scripts`. `package.json` raises `lodash` under `postman-collection` (a Prism dependency) to a fixed release. `npm audit` still reports advisories in `@faker-js/faker` and `uuid`, pinned by `postman-collection`; the tools run only on this repository's own contract and are not shipped.
+Versions are pinned in `go.mod`/`go.sum` and `package.json`/`package-lock.json`. `npm ci` runs with `--ignore-scripts`. `package.json` raises `lodash` under `postman-collection` (a Prism dependency) to a fixed release. `npm audit` still reports 7 entries (6 high, 1 moderate) from `@faker-js/faker` (an advisory for code execution through `helpers.fake`) and `uuid`, both pinned by Prism's `postman-collection`. The tools run only on this repository's own contract, the mock is not started with `--dynamic`, and nothing here is shipped.
 
 ## Known issue in the ruleset
 
