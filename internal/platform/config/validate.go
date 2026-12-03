@@ -26,6 +26,18 @@ func validate(c *Config, invalid map[string]bool, p *problems) {
 	within("http.shutdown_timeout", c.HTTP.ShutdownTimeout, time.Second, 5*time.Minute)
 	within("session.idle_timeout", c.Session.IdleTimeout, MinIdleTimeout, MaxIdleTimeout)
 	within("session.absolute_timeout", c.Session.AbsoluteTimeout, MinAbsoluteTimeout, MaxAbsoluteTimeout)
+	// Session settings count whole minutes and hours (OQ-M1-10).
+	whole := func(name string, v, unit time.Duration, units string) {
+		if !invalid[name] && v%unit != 0 {
+			p.add("%s: must be a whole number of %s", name, units)
+		}
+	}
+	whole("session.idle_timeout", c.Session.IdleTimeout, time.Minute, "minutes")
+	whole("session.absolute_timeout", c.Session.AbsoluteTimeout, time.Hour, "hours")
+	if !invalid["session.idle_timeout"] && !invalid["session.absolute_timeout"] &&
+		c.Session.IdleTimeout > c.Session.AbsoluteTimeout {
+		p.add("session.idle_timeout: must not exceed session.absolute_timeout")
+	}
 	if c.DataDir == "" {
 		p.add("data_dir: must not be empty")
 	}

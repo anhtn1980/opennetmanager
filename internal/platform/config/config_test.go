@@ -132,7 +132,15 @@ func TestInvalid(t *testing.T) {
 	}{
 		"unknown key":          {"nope: 1", nil, `unknown key "nope"`},
 		"unknown nested key":   {"log: {levle: info}", nil, `unknown key "log.levle"`},
-		"dotted key":           {"log.level: info", nil, `unknown key "log.level"`},
+		"dotted key":           {"log.level: info", nil, "line 1: unknown key in top level (not shown"},
+		"DSN as flow key":      {"db: {app: {dsn:" + canaryDSN + "}}", nil, "line 1: unknown key in db.app (not shown"},
+		"DSN as block key":     {"db:\n  app:\n    dsn:" + canaryDSN + ":\n", nil, "line 3: unknown key in db.app (not shown"},
+		"secret as key":        {canary + ": 1", nil, "unknown key in top level (not shown"},
+		"DSN as env name":      {"", []string{"ONM_DB_APP_DSN:" + canaryDSN + "?sslmode=disable"}, "name not shown"},
+		"env overrides dev":    {"env: dev\ndb: {app: {dsn: '" + canaryDSN + "'}}", []string{"ONM_ENV=prod"}, "db.app.dsn: a plain-value secret in the file"},
+		"idle part minute":     {"session: {idle_timeout: 30m0.5s}", nil, "session.idle_timeout: must be a whole number of minutes"},
+		"absolute part hour":   {"session: {absolute_timeout: 90m}", nil, "session.absolute_timeout: must be a whole number of hours"},
+		"idle over absolute":   {"session: {idle_timeout: 61m, absolute_timeout: 1h}", nil, "must not exceed session.absolute_timeout"},
 		"duplicate key":        {"log: {level: info, level: warn}", nil, `duplicate key "log.level"`},
 		"scalar section":       {"log: " + canary, nil, "log (line 1): expected a mapping"},
 		"scalar document":      {canary, nil, "top level (line 1): expected a mapping"},
@@ -186,6 +194,33 @@ func TestInvalid(t *testing.T) {
 				t.Errorf("canary leaked: %v %s", err, warn)
 			}
 		})
+	}
+}
+
+func TestInclusiveBounds(t *testing.T) {
+	for _, yaml := range []string{
+		"session: {idle_timeout: 5m}",
+		"session: {idle_timeout: 120m}",
+		"session: {absolute_timeout: 1h}",
+		"session: {idle_timeout: 60m, absolute_timeout: 1h}",
+		"session: {absolute_timeout: 24h}",
+		"http: {shutdown_timeout: 1s}",
+		"http: {shutdown_timeout: 5m}",
+	} {
+		mustLoad(t, yaml)
+	}
+}
+
+func TestDumpHidesPastedKeyMaterial(t *testing.T) {
+	c := mustLoad(t, "", "ONM_MASTER_KEY_FILE="+canary,
+		"ONM_TLS_CERT_FILE=-----BEGIN "+canary, "ONM_TLS_KEY_FILE="+canary)
+	dump := c.Redacted()
+	if strings.Contains(dump, canary) || strings.Count(dump, hiddenPath) != 3 {
+		t.Errorf("dump:\n%s", dump)
+	}
+	c = mustLoad(t, "master_key: {file: /run/secrets/onm_master_key}")
+	if !strings.Contains(c.Redacted(), `master_key.file: "/run/secrets/onm_master_key"`) {
+		t.Errorf("absolute path hidden:\n%s", c.Redacted())
 	}
 }
 

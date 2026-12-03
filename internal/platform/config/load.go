@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -16,6 +17,9 @@ const maxSecretFile = 64 << 10
 const masterKeyWarning = "WARNING: the vault master key is taken from the environment variable " +
 	envMasterKey + ". Environment variables leak through process and container inspection. " +
 	"This is allowed in env=dev only; use master_key.file (ONM_MASTER_KEY_FILE)."
+
+// envName is what an unknown variable name must look like to be repeated.
+var envName = regexp.MustCompile(`^ONM_[A-Z0-9_]{1,60}$`)
 
 // Options are the inputs of LoadWith.
 type Options struct {
@@ -124,6 +128,9 @@ func readEnviron(environ []string, p *problems) map[string]string {
 	}
 	slices.Sort(unknown)
 	for _, name := range unknown {
+		if !envName.MatchString(name) {
+			name = "ONM_… (name not shown: it does not look like a variable name)"
+		}
 		p.add("%s: unknown environment variable", name)
 	}
 	return env

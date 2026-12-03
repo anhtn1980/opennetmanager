@@ -12,7 +12,12 @@ import (
 
 const maxConfigFile = 1 << 20
 
-var yamlLine = regexp.MustCompile(`line \d+`)
+var (
+	yamlLine = regexp.MustCompile(`line \d+`)
+	// keyName is what an unknown key must look like to be repeated in an error.
+	// Anything else may be a secret: "dsn:postgres://…" is one YAML key.
+	keyName = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
+)
 
 // readFile flattens the YAML file into dotted key → value. It walks the node tree
 // instead of decoding into a struct because decoder errors quote values.
@@ -81,8 +86,8 @@ func (w *walker) mapping(prefix string, n *yaml.Node) {
 		section := w.isSection(name)
 		switch {
 		// A dot inside one YAML key must not address a nested key.
-		case strings.Contains(part, ".") || !(w.leaves[name] || section):
-			w.p.add("config file: line %d: unknown key %q", line, name)
+		case strings.Contains(part, ".") || (!w.leaves[name] && !section):
+			w.unknown(prefix, part, line)
 		case w.seen[name]:
 			w.p.add("config file: line %d: duplicate key %q", line, name)
 		case isNull(v): // "key:" without a value leaves the default.
@@ -97,6 +102,19 @@ func (w *walker) mapping(prefix string, n *yaml.Node) {
 		}
 		w.seen[name] = true
 	}
+}
+
+// unknown reports a key without repeating text that does not look like a key name.
+func (w *walker) unknown(prefix, part string, line int) {
+	if keyName.MatchString(part) {
+		w.p.add("config file: line %d: unknown key %q", line, prefix+part)
+		return
+	}
+	where := strings.TrimSuffix(prefix, ".")
+	if where == "" {
+		where = "top level"
+	}
+	w.p.add("config file: line %d: unknown key in %s (not shown: it does not look like a key name)", line, where)
 }
 
 func (w *walker) list(name string, n *yaml.Node) {
