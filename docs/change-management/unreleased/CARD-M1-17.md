@@ -1,0 +1,2 @@
+### Added
+- Metrics registry (CARD-M1-17): `internal/platform/metrics` wraps `prometheus/client_golang` with Go runtime, process, `onm_build_info` and HTTP request duration metrics; constructors enforce the `onm_` prefix, the `_total` counter suffix and a label-name allow-list; helper for the SPEC-004 §6 security metrics; `/metrics` handler and server for a separate management listener (default `:9100`, ADR-017).
