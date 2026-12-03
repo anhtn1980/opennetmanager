@@ -103,8 +103,8 @@ func TestProbes(t *testing.T) {
 		r.git("rm", "-q", "planted.txt")
 		r.git("commit", "-q", "-m", "remove")
 	}
-	// merged introduces a secret in a merge commit, which "git log -p" does not
-	// show: only the scan of the files of HEAD can find it.
+	// merged introduces a secret in a merge commit, which "git log -p" shows only
+	// with --diff-merges.
 	merged := func(r *repo) {
 		main := r.git("symbolic-ref", "--short", "HEAD")
 		r.git("checkout", "-q", "-b", "side")
@@ -116,37 +116,43 @@ func TestProbes(t *testing.T) {
 	for name, tc := range map[string]struct {
 		setup func(*repo)
 		want  string // part of the expected error; empty means the scan passes
+		files bool   // the scan of the files of HEAD must find the secret on its own
 	}{
-		"clean":                  {func(*repo) {}, ""},
-		"secret in history":      {removed, "history scan"},
-		"secret in merge commit": {merged, "files of HEAD"},
-		"tracked ignore file": {func(r *repo) {
+		"clean":                  {setup: func(*repo) {}},
+		"secret in history":      {setup: removed, want: "history scan"},
+		"secret in merge commit": {setup: merged, want: "history scan", files: true},
+		"secret in merge commit, removed later": {setup: func(r *repo) {
+			merged(r)
+			r.git("rm", "-q", "planted.txt")
+			r.git("commit", "-q", "-m", "remove")
+		}, want: "history scan"},
+		"tracked ignore file": {setup: func(r *repo) {
 			removed(r)
 			r.commit(ignoreFile, "anything\n")
-		}, "not allowed"},
-		"nested ignore file": {func(r *repo) {
+		}, want: "not allowed"},
+		"nested ignore file": {setup: func(r *repo) {
 			if err := os.Mkdir(filepath.Join(r.dir, "sub"), 0o700); err != nil {
 				r.t.Fatal(err)
 			}
 			r.commit("sub/"+ignoreFile, "anything\n")
-		}, "not allowed"},
-		"untracked ignore file": {func(r *repo) { r.write(ignoreFile, "anything\n") }, "remove " + ignoreFile},
-		"git error": {func(r *repo) {
+		}, want: "not allowed"},
+		"untracked ignore file": {setup: func(r *repo) { r.write(ignoreFile, "anything\n") }, want: "remove " + ignoreFile},
+		"git error": {setup: func(r *repo) {
 			removed(r)
 			r.commit(".gitattributes", "!x text\n") // git warns about negative patterns
-		}, "history scan: gitleaks logged an error"},
-		"attributes hiding history": {func(r *repo) {
+		}, want: "history scan: gitleaks logged an error"},
+		"attributes hiding history": {setup: func(r *repo) {
 			r.commit(".gitattributes", "planted.txt -diff export-ignore\n")
 			removed(r)
-		}, "history scan"},
-		"attributes hiding merge content": {func(r *repo) {
+		}, want: "history scan"},
+		"attributes hiding merge content": {setup: func(r *repo) {
 			r.commit(".gitattributes", "planted.txt -diff export-ignore\n")
 			merged(r)
-		}, "files of HEAD"},
-		"attributes rewriting merge content": {func(r *repo) {
+		}, want: "history scan", files: true},
+		"attributes rewriting merge content": {setup: func(r *repo) {
 			merged(r)
 			r.commit(".gitattributes", "planted.txt working-tree-encoding=UTF-16LE\n")
-		}, "files of HEAD"},
+		}, want: "history scan", files: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRepo(t)
@@ -159,6 +165,11 @@ func TestProbes(t *testing.T) {
 				t.Errorf("scan failed: %v\n%s", err, log.String())
 			case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
 				t.Errorf("error = %v, want %q\n%s", err, tc.want, log.String())
+			}
+			if tc.files {
+				if err := s.scanFiles(); err == nil {
+					t.Errorf("the files of HEAD passed\n%s", log.String())
+				}
 			}
 		})
 	}

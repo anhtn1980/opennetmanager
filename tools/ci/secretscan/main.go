@@ -1,7 +1,7 @@
 // Command secretscan runs gitleaks over the history reachable from HEAD and over
-// the files of HEAD, which also covers content introduced by a merge commit
-// (SPEC-004 SEC-085). It closes the ways in which a repository could otherwise
-// switch the scan off:
+// the files of HEAD (SPEC-004 SEC-085). The history includes the diffs of merge
+// commits, so content that only a merge introduced is found even once removed.
+// It closes the ways in which a repository could otherwise switch the scan off:
 //
 //   - a .gitleaksignore file is rejected: exceptions go into .gitleaks.toml;
 //   - an error logged by gitleaks fails the scan, because gitleaks 8.30.1 exits 0
@@ -121,9 +121,14 @@ func (s *scanner) scan() error {
 	if err := s.rejectIgnoreFiles(); err != nil {
 		return err
 	}
-	if err := s.run(s.repo, "git", "--log-opts=--full-history --text HEAD", "."); err != nil {
+	if err := s.run(s.repo, "git", "--log-opts=--full-history --diff-merges=separate --text HEAD", "."); err != nil {
 		return fmt.Errorf("history scan: %w", err)
 	}
+	return s.scanFiles()
+}
+
+// scanFiles scans the files of HEAD.
+func (s *scanner) scanFiles() error {
 	tmp, err := os.MkdirTemp("", "secretscan-")
 	if err != nil {
 		return err
