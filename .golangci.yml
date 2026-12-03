@@ -1,0 +1,30 @@
+# golangci-lint configuration (owned by CARD-M1-02). Version pinned in make/go.mk.
+version: "2"
+
+run:
+  timeout: 5m
+  # Lint tagged test files as well.
+  build-tags:
+    - integration
+    - contract
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - errorlint
+    - nolintlint
+    - rowserrcheck
+    - sqlclosecheck
+  settings:
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  # Upstream preset: no errcheck noise on best-effort writes (fmt.Fprint*, Close).
+  exclusions:
+    presets:
+      - std-error-handling
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

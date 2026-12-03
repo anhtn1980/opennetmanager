@@ -1,0 +1,2 @@
+### Added
+- CI for Go (CARD-M1-02): `ci-go.yml` (format, lint, tidy and generated-code drift, race-enabled unit tests, contract tests, `linux/amd64` and `linux/arm64` builds) and `ci-integration.yml` (integration tests on a runner with Docker), with Actions pinned to commit SHAs and read-only permissions (SEC-082); `make/go.mk`, `.golangci.yml`, a pull-request template citing gate and SEC items (SEC-088) and `docs/development/CI.md` listing the required check names.
