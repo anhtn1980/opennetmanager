@@ -16,7 +16,7 @@ GO_CROSS_PLATFORMS ?= linux/amd64 linux/arm64
 FMT_TARGETS  += go-gofmt-check go-goimports-check
 LINT_TARGETS += go-lint
 
-.PHONY: go-gofmt-check go-goimports-check go-lint go-tidy-check go-test-race go-cross go-docker-check
+.PHONY: go-gofmt-check go-goimports-check go-lint go-tidy-check go-test-race go-test-integration go-cross go-docker-check
 
 $(GOLANGCI_LINT):
 	GOOS= GOARCH= GOFLAGS= GOBIN="$(CURDIR)/$(@D)" $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
@@ -50,6 +50,11 @@ go-tidy-check:
 # The unit suite with the race detector (needs cgo and a C compiler).
 go-test-race:
 	$(MAKE) test-unit GOFLAGS=-race CGO_ENABLED=1
+
+# The integration suite without cached results: with a restored GOCACHE, go test
+# could otherwise report "ok (cached)" without starting any service.
+go-test-integration:
+	$(MAKE) test-integration GOFLAGS=-count=1
 
 go-cross:
 	@for p in $(GO_CROSS_PLATFORMS); do \

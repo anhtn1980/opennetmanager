@@ -12,7 +12,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Pull requests share a group per ref; each push to main gets its own, so no
+  # main commit loses its result to a newer pending run.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -31,5 +33,6 @@ jobs:
           cache-dependency-path: |
             go.mod
             go.sum
+            .github/workflows/ci-integration.yml
       - run: make go-docker-check
-      - run: make test-integration
+      - run: make go-test-integration
