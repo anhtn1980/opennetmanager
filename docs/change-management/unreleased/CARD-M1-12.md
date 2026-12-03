@@ -1,0 +1,2 @@
+### Added
+- Partition manager `internal/platform/partman` (SPEC-001 §3.8, AC-6): creates daily partitions 3 days ahead and monthly partitions 2 months ahead on the `onm_maint` pool, drops expired ones oldest first with an optional `SafeToDrop` veto that runs in the drop transaction (SEC-041), serialises changes with an advisory lock, reports missing partitions (`Check`) and exports `onm_partition_count{parent}` and `onm_partition_drop_total{parent}`.
