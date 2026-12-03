@@ -11,9 +11,14 @@ var (
 	// API tokens (SEC-006). Display prefixes ("onm_" + 8) are shorter.
 	apiToken    = regexp.MustCompile(`onm_[A-Za-z0-9_\-]{20,}`)
 	credentials = regexp.MustCompile(`(?i)\b(bearer[ \t]+)[A-Za-z0-9._~+/=\-]{8,}|\b(basic[ \t]+)[A-Za-z0-9+/=]{16,}`)
-	urlPassword = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\-]*://[^\s/:@"']*:)[^\s/"']+@`)
+	// An unencoded password may contain any character, including "/", "@",
+	// spaces and quotes. Fail closed: redact up to the last "@" of the line.
+	urlPassword = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.\-]*://[^\s/:@"'\[\]?#]*:).*@`)
+	// SNMP community quoted in prose: community "x", community string 'x'.
+	quotedCommunity = regexp.MustCompile(`(?i)(community(?:[ \t]+string)?[ \t]+)(?:(")(?:\\.|[^"\\\n])*"?|(')[^'\n]*'?)`)
 	// A key containing a stem, then ":" or "=", allowing (escaped) quotes.
-	assignment = regexp.MustCompile(`(?i)([a-z0-9_.\-]*(?:pass(?:word|wd|phrase)|(?:auth|priv)[_.\-]?pass|community|(?:auth|priv|private|preshared|pre_shared|master|api)[_\-]?key|token|secret|authorization|cookie|onm_session|pwd|psk)[a-z0-9_.\-]*)(?:\\*["'])?[ \t]*(?::=|=>|[:=])[ \t]*`)
+	// IsSensitiveKey has the final say on the key.
+	assignment = regexp.MustCompile(`(?i)([a-z0-9_.\-]*(?:pass|pwd|psk|community|(?:auth|priv|private|pre[_\-]?shared|master|api|hmac|signing)[_\-]?key|token|secret|authorization|cookie|onm_session)[a-z0-9_.\-]*)(?:\\*["'])?[ \t]*(?::=|=>|[:=])[ \t]*`)
 )
 
 // String applies the pattern-based rules to free text.
@@ -29,6 +34,7 @@ func String(s string) string {
 	})
 	s = credentials.ReplaceAllString(s, "${1}${2}"+Placeholder)
 	s = urlPassword.ReplaceAllString(s, "${1}"+Placeholder+"@")
+	s = quotedCommunity.ReplaceAllString(s, "${1}${2}${3}"+Placeholder+"${2}${3}")
 	return assignments(s)
 }
 
@@ -42,8 +48,13 @@ func assignments(s string) string {
 		if m[0] < done || strings.HasSuffix(key, ".go") || !IsSensitiveKey(key) {
 			continue
 		}
-		start, end := valueSpan(s, m[1], strings.ToLower(key))
-		if start == end || strings.HasPrefix(s[start:], Placeholder) {
+		// "&" ends a value only in a query string; elsewhere (libpq DSNs) it
+		// is an ordinary password character.
+		query := m[0] > 0 && (s[m[0]-1] == '?' || s[m[0]-1] == '&')
+		start, end := valueSpan(s, m[1], key, query)
+		// Skip only a value that is exactly the placeholder (whose closing
+		// bracket valueSpan may have trimmed).
+		if start == end || strings.HasPrefix(s[start:], Placeholder) && end-start <= len(Placeholder) {
 			continue
 		}
 		b.WriteString(s[done:start])
@@ -57,29 +68,35 @@ func assignments(s string) string {
 	return b.String()
 }
 
-// valueSpan locates the value that starts at i.
-func valueSpan(s string, i int, key string) (int, int) {
+// valueSpan locates the value of key that starts at i.
+func valueSpan(s string, i int, key string, query bool) (int, int) {
 	q := i
 	for q < len(s) && s[q] == '\\' {
 		q++
 	}
 	if q < len(s) && (s[q] == '"' || s[q] == '\'') {
-		quote, escaped := s[q], q > i
+		// depth backslashes precede the opening quote (JSON nested in a
+		// string). The closing quote has as many, plus any pairs of literal
+		// backslashes at that depth; other runs are quotes inside the value.
+		quote, depth, run := s[q], q-i, 0
 		for j := q + 1; j < len(s); j++ {
-			switch {
-			case s[j] == quote && !escaped:
-				return q + 1, j
-			case s[j] == '\\' && escaped && j+1 < len(s) && s[j+1] == quote:
-				return q + 1, j
-			case s[j] == '\\' && !escaped:
-				j++
+			if s[j] == quote && run%(2*(depth+1)) == depth {
+				return q + 1, j - depth
+			}
+			if s[j] == '\\' {
+				run++
+			} else {
+				run = 0
 			}
 		}
 		return q + 1, len(s)
 	}
 	// Header-like values and passphrases may contain spaces: take the line.
-	stop := " \t\r\n&"
-	name := separators.Replace(key)
+	stop := " \t\r\n"
+	if query {
+		stop += "&"
+	}
+	name := normalize(key)
 	for _, whole := range []string{"authorization", "cookie", "passphrase", "authpass", "privpass"} {
 		if strings.Contains(name, whole) {
 			stop = "\r\n"

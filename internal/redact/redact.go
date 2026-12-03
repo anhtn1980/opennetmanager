@@ -6,8 +6,18 @@
 // replaced) and pattern-based (PEM private keys, onm_ API tokens, Bearer/Basic
 // credentials, URL passwords and "key=value" pairs inside free text).
 //
-// Limitation: a bare secret in free text with no key or recognisable shape
-// cannot be detected. Pass secrets as keyed values, or better, not at all.
+// Limitations of the pattern rules; pass structured, keyed data instead:
+//   - A bare secret with no key or recognisable shape is not detected, nor is
+//     device CLI syntax (snmp-server community x, snmpwalk -c x, enable secret
+//     5 x). Configuration redaction must not rely on String.
+//   - In text, only the first element of a list or object under a sensitive key
+//     is covered, as is only the same line (not a YAML value on the next one).
+//   - Tokens in a URL path, or as userinfo without ":", are kept.
+//
+// Limitations of Redact for values nested in maps, slices and structs: they are
+// taken in their JSON form, so a nested slog.LogValuer is not resolved, []byte
+// fields become base64 (key rules apply, pattern rules do not), and name/value
+// pairs such as {"name":"Authorization","value":"x"} are not recognised.
 package redact
 
 import (
@@ -15,6 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"regexp"
 	"strings"
 )
 
@@ -28,12 +39,14 @@ const maxDepth = 32
 
 var errInvalidJSON = errors.New("redact: input is not a single valid JSON value")
 
-// stems are matched against normalised keys (lower case, no separators).
+// stems are matched against normalised keys (lower case, no separators). The
+// word "pass" is matched separately, see hasPassWord.
 var stems = []string{
 	"password", "passwd", "passphrase", "community", "authkey", "privkey",
-	"authpass", "privpass",
-	"privatekey", "presharedkey", "masterkey", "apikey", "token", "secret",
-	"authorization", "cookie", "onmsession", // the session cookie name
+	"authpass", "privpass", "dbpass", "smtppass", "sshpass",
+	"privatekey", "presharedkey", "masterkey", "apikey", "hmackey", "signingkey",
+	"token", "secret", "authorization", "cookie",
+	"onmsession", // the session cookie name
 }
 
 // metadata lists normalised key suffixes that contain a stem but only describe
@@ -46,10 +59,30 @@ var metadata = []string{
 
 var separators = strings.NewReplacer("_", "", "-", "", ".", "", " ", "")
 
+func normalize(key string) string { return separators.Replace(strings.ToLower(key)) }
+
+// words and acronym split a key at separators and camel case: "smtp_pass",
+// "SSHPass".
+var (
+	words   = regexp.MustCompile(`[A-Z]+[a-z0-9]*|[a-z0-9]+`)
+	acronym = regexp.MustCompile(`([A-Z]+)([A-Z][a-z])`)
+)
+
+// hasPassWord reports whether "pass" is a whole word of key, so that
+// "db_pass" matches and "bypass" or "passed" do not.
+func hasPassWord(key string) bool {
+	for _, w := range words.FindAllString(acronym.ReplaceAllString(key, "${1}_${2}"), -1) {
+		if strings.EqualFold(w, "pass") {
+			return true
+		}
+	}
+	return false
+}
+
 // IsSensitiveKey reports whether the value stored under key must be redacted.
 func IsSensitiveKey(key string) bool {
-	k := separators.Replace(strings.ToLower(key))
-	if k == "pwd" || k == "psk" {
+	k := normalize(key)
+	if k == "pwd" || k == "psk" || hasPassWord(key) {
 		return true
 	}
 	for _, m := range metadata {

@@ -6,6 +6,11 @@
 // where it is encoded as a JSON value; never concatenate it into the message:
 //
 //	log.InfoContext(ctx, "device rejected login", "username", name)
+//
+// Attribute keys must be constants too. Keys are not de-duplicated: an
+// attribute named time, level, msg, correlation_id, request_id or component
+// yields a second JSON member of that name, which many parsers prefer over the
+// first. Never use those names, or untrusted data, as keys.
 package logging
 
 import (
@@ -133,7 +138,8 @@ func replace(groups []string, a slog.Attr) slog.Attr {
 	a.Key = redact.String(a.Key)
 	switch kind := a.Value.Kind(); {
 	case sensitive:
-		if kind != slog.KindBool && !(kind == slog.KindAny && a.Value.Any() == nil) {
+		isNil := kind == slog.KindAny && a.Value.Any() == nil
+		if kind != slog.KindBool && !isNil {
 			a.Value = slog.StringValue(redact.Placeholder)
 		}
 	case kind == slog.KindString:
