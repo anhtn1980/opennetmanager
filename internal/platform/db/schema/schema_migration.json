@@ -1,0 +1,44 @@
+{
+  "table": "schema_migration",
+  "columns": [
+    {
+      "name": "version",
+      "type": "integer",
+      "nullable": false
+    },
+    {
+      "name": "name",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "checksum",
+      "type": "bytea",
+      "nullable": false
+    },
+    {
+      "name": "applied_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    },
+    {
+      "name": "duration_ms",
+      "type": "integer",
+      "nullable": false
+    }
+  ],
+  "constraints": [
+    {
+      "name": "schema_migration_pkey",
+      "type": "primary_key",
+      "definition": "PRIMARY KEY (version)"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "schema_migration_pkey",
+      "definition": "CREATE UNIQUE INDEX schema_migration_pkey ON onm.schema_migration USING btree (version)"
+    }
+  ]
+}
