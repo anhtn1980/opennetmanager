@@ -1,14 +1,17 @@
-# Database targets (owned by CARD-M1-04).
+# Database targets (owned by CARD-M1-04). Both need Docker or
+# ONM_TEST_DATABASE_URL.
 #
-# The database integration tests already run as part of `make test-integration`
-# (core-test-integration runs `go test -tags integration ./...`), so nothing is
-# appended to INTEGRATION_TARGETS: that would run them twice. The targets here
-# are for focused work. Both need Docker or ONM_TEST_DATABASE_URL.
+# core-test-integration already runs every integration test, but without -v and
+# open to the Go test cache. db-test-integration is appended as well so that the
+# database tests run again uncached and name every test in the log: a job log
+# then shows that they really ran against PostgreSQL.
+
+INTEGRATION_TARGETS += db-test-integration
 
 .PHONY: db-test-integration db-schema-snapshot
 
 db-test-integration:
-	$(GO) test -tags integration -count=1 ./internal/platform/db/...
+	$(GO) test -tags integration -count=1 -v ./internal/platform/db/... ./tools/schemasnap/
 
 # make db-schema-snapshot TABLE=<table> [AMEND=<owner table>]
 db-schema-snapshot:
