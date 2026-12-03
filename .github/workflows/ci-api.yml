@@ -1,0 +1,55 @@
+# API contract checks (owned by CARD-M1-05). Required check name: "api".
+# No path filter, so the check always reports.
+name: ci-api
+
+on:
+  pull_request:
+    # labeled/unlabeled: the breaking-change check reads the gate:G1 label.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-api-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: api
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the breaking-change check needs the merge base
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/apigen/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: tools/apigen/package-lock.json
+      - name: Lint the contract
+        run: make api-lint
+      - name: Test the tooling
+        run: make api-test
+      - name: Generated code is current
+        run: make api-gen-check
+      - name: Generated code builds and routes match the contract
+        run: make core-vet core-test-unit
+      - name: No unapproved breaking change
+        if: github.event_name == 'pull_request'
+        env:
+          API_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: make api-breaking
+      - name: Mock server smoke request
+        run: make api-mock-smoke

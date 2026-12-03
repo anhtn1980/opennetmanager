@@ -1,0 +1,25 @@
+{
+  "name": "onm-apigen",
+  "private": true,
+  "description": "Node tooling for the OpenAPI contract (CARD-M1-05). Not shipped.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.87.0",
+    "@stoplight/prism-cli": "5.16.0",
+    "@stoplight/spectral-cli": "6.17.1",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  },
+  "overrides": {
+    "postman-collection": {
+      "lodash": "^4.18.1"
+    }
+  },
+  "scarfSettings": {
+    "enabled": false
+  }
+}
