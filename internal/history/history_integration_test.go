@@ -280,7 +280,18 @@ func TestRetention(t *testing.T) {
 }
 
 func TestOwnerAndGrants(t *testing.T) {
-	d, _, _ := setup(t, time.Now())
+	ctx, now := testContext(t), time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	d, _, _ := setup(t, now)
+	// onm_app may add and read records; this is the one to protect.
+	err := pgx.BeginFunc(ctx, d.App, func(tx pgx.Tx) error {
+		return history.NewRecorder().Record(ctx, tx, history.Change{
+			SiteID: uuid.New(), EntityType: "device", EntityID: uuid.New(),
+			Op: history.OpCreate, CauseType: history.CauseSystem, ChangedAt: now,
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	owner := scalar[string](t, d.Admin, "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'onm.change_record'::regclass")
 	if owner != "onm_maint" {
 		t.Errorf("owner %s, want onm_maint (ADR-018)", owner)
@@ -290,12 +301,19 @@ func TestOwnerAndGrants(t *testing.T) {
 		"ALTER TABLE onm.change_record ADD COLUMN x int",
 		"DROP TABLE onm.change_record",
 		"TRUNCATE onm.change_record",
+		"UPDATE onm.change_record SET op = 'delete'",
+		"DELETE FROM onm.change_record",
+		"UPDATE onm.change_record_p202612 SET op = 'delete'",
+		"DELETE FROM onm.change_record_p202612",
 	} {
-		_, err := d.App.Exec(testContext(t), sql)
+		_, err := d.App.Exec(ctx, sql)
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
 			t.Errorf("%s: error = %v, want insufficient privilege", sql, err)
 		}
+	}
+	if n := scalar[int](t, d.App, countRecords+" WHERE op = 'create'"); n != 1 {
+		t.Errorf("%d unchanged records, want 1", n)
 	}
 }
 

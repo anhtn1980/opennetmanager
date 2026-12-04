@@ -37,6 +37,10 @@ COMMENT ON COLUMN onm.change_record.cause_id IS 'Observation id, user id or iden
 COMMENT ON COLUMN onm.change_record.job_run_id IS 'Job run that led to the change; soft reference.';
 COMMENT ON COLUMN onm.change_record.collector_id IS 'Collector that observed the change; soft reference.';
 
+-- History is written once: of the default privileges of 0001, onm_app keeps
+-- SELECT and INSERT. Partitions give it nothing of their own.
+REVOKE UPDATE, DELETE ON onm.change_record FROM onm_app;
+
 -- The partition manager works as onm_maint and must own the parent (ADR-018).
 ALTER TABLE onm.change_record OWNER TO onm_maint;
 
