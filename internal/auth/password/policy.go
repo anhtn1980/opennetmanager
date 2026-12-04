@@ -75,7 +75,8 @@ func Check(password string, a Account) error {
 		reasons = append(reasons, ReasonTooShort)
 	}
 	p := strings.ToLower(password)
-	if isCommon(p) {
+	// Space around a listed password does not make it any harder to guess.
+	if isCommon(strings.TrimSpace(p)) {
 		reasons = append(reasons, ReasonCommonPassword)
 	}
 	overlaps := func(identity string, terms ...string) bool {

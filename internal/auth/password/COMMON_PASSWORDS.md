@@ -3,7 +3,8 @@
 `common_passwords.txt` is embedded in the binary and checked offline by `Check`
 (SPEC-004 SEC-002). Entries are lower case, one per line, each at least 12
 characters long (shorter passwords are already rejected by the length rule).
-Matching ignores case and is exact: the whole password must equal an entry.
+Matching ignores case and leading or trailing white space, and is otherwise
+exact: the whole password must equal an entry.
 
 ## Source
 Written for this repository (CARD-M1-21). It is **not** copied or derived from

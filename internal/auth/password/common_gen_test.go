@@ -47,6 +47,7 @@ q1w2e3r4t5y6u7 1q2w3e4r5t6y 1q2w3e4r5t6y7u 1q2w3e4r5t6y7u8i9o0p
 123qweasdzxc qweasdzxc123 qwe123qwe123 asdasdasdasd qweqweqweqwe
 abcdefghijkl abcdefghijklm abcdefghijklmnop abcdefghijklmnopqrstuvwxyz
 abc123abc123 abcabcabcabc abcd1234abcd aa1234567890 a1b2c3d4e5f6
+123456789abc 123456789123
 123123123123 123412341234 123456123456 112233445566 121212121212
 123456654321 147258369147 159753159753 987654321098 iloveyouforever
 iloveyousomuch iloveyou4ever letmeinletmein letmeinplease welcometothejungle
@@ -60,7 +61,7 @@ func buildCommonList() []string {
 	var all []string
 	words := strings.Fields(commonWords)
 	for _, w := range words {
-		all = append(all, w+w, w+w+w, w+"password", "my"+w+"123", w+"admin123", w+"@admin123")
+		all = append(all, w, w+w, w+w+w, w+"password", "my"+w+"123", w+"admin123", w+"@admin123")
 		for _, s := range strings.Fields(commonSuffixes) {
 			all = append(all, w+s)
 		}
