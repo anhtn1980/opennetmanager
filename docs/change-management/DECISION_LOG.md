@@ -28,5 +28,10 @@
 | D-024 | PR #75 spec-silent choices and size; PR #76 problem titles, unstated behaviour and size; G1 merges of #73, #75, #76, #77 (owner, 2026-12-03 and 2026-12-04) | Accepted | [ADR-019](adr/ADR-019-m1-wave2-approvals.md) |
 | D-025 | One secret-scan allow entry for a placeholder token in `internal/api/httpx/validate_test.go`, rule `generic-api-key` only (owner, 2026-12-04) | Accepted | [ADR-019](adr/ADR-019-m1-wave2-approvals.md) |
 | D-026 | Standing delegation to the coordinating session, autonomy level B, limits in AGENT_WORKFLOW §3.1 (owner, 2026-12-04) | Accepted | [ADR-020](adr/ADR-020-delegated-approval.md) |
+| D-027 | PR #82: migration `0002` and the Reviewer's recommendations on its spec-silent choices, including size and keeping `DELETE` for `onm_app` in M1 (owner, 2026-12-04) | Accepted | [ADR-021](adr/ADR-021-m1-batch3-approvals.md) |
+| D-028 | PR #86: password hashing and policy choices; in-repo common-password list now, public corpus decided before CARD-M1-50; concurrency cap to be added to CARD-M1-25 or 30. Unicode normalisation not decided (owner, 2026-12-04) | Accepted | [ADR-021](adr/ADR-021-m1-batch3-approvals.md) |
+| D-029 | PR #83: UI client session, CSRF and step-up choices; merge approved again after the abort fix (owner, 2026-12-04) | Accepted | [ADR-021](adr/ADR-021-m1-batch3-approvals.md) |
+| D-030 | PR #84: `onm_app` may not `UPDATE` or `DELETE` `change_record`; no foreign key on `site_id`; merge after #82 (owner, 2026-12-04) | Accepted | [ADR-021](adr/ADR-021-m1-batch3-approvals.md) |
+| D-031 | PR #85 (G0) merged by the coordinating session under AGENT_WORKFLOW §3.1 item 2, without asking the owner (2026-12-04) | Accepted | [ADR-021](adr/ADR-021-m1-batch3-approvals.md) |
 
 Material decisions require an ADR in `adr/` documenting context, options, decision, consequences and status.

@@ -1,6 +1,6 @@
 # ADR-020: Delegated approval for M1 delivery (autonomy level B)
 
-- **Status:** Proposed (accepted when the owner merges the pull request that adds it)
+- **Status:** Accepted (owner approved; PR #81 merged 2026-12-04)
 - **Date:** 2026-12-04
 - **Decision owner:** Project owner
 
