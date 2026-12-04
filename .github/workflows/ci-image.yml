@@ -1,0 +1,58 @@
+# Container image (owned by CARD-M1-45; SPEC-004 SEC-073, SEC-081, SEC-083).
+# Required check name: "image". Steps only call make targets. No paths filters.
+# Nothing is pushed to a registry and no secrets are used.
+name: ci-image
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    name: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache-dependency-path: |
+            go.sum
+            make/image.mk
+      - name: Build the native image
+        run: make image
+      - name: Build linux/amd64 and linux/arm64
+        run: make image-multiarch
+      - name: Smoke test and inspect
+        run: make image-verify
+      - name: Generate SBOMs
+        run: make image-sbom
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: onm-server-sbom
+          path: bin/image/*.spdx.json
+          if-no-files-found: error
+      - name: Scan the images
+        run: make image-scan
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: onm-server-image-reports
+          path: |
+            bin/image/grype-*.json
+            bin/image/govulncheck-*.json
+            bin/image/files-*.txt
+            bin/image/history-*.txt
+          if-no-files-found: warn

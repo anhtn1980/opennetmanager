@@ -1,0 +1,79 @@
+{
+  "table": "location",
+  "columns": [
+    {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "site_id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "parent_id",
+      "type": "uuid",
+      "nullable": true
+    },
+    {
+      "name": "name",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "kind",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "deleted_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "ck_location__kind",
+      "type": "check",
+      "definition": "CHECK ((kind = ANY (ARRAY['building'::text, 'floor'::text, 'room'::text, 'rack'::text, 'other'::text])))"
+    },
+    {
+      "name": "fk_location__parent_id",
+      "type": "foreign_key",
+      "definition": "FOREIGN KEY (parent_id) REFERENCES onm.location(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "fk_location__site_id",
+      "type": "foreign_key",
+      "definition": "FOREIGN KEY (site_id) REFERENCES onm.site(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "location_pkey",
+      "type": "primary_key",
+      "definition": "PRIMARY KEY (id)"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "location_pkey",
+      "definition": "CREATE UNIQUE INDEX location_pkey ON onm.location USING btree (id)"
+    },
+    {
+      "name": "ux_location__site_parent_name",
+      "definition": "CREATE UNIQUE INDEX ux_location__site_parent_name ON onm.location USING btree (site_id, COALESCE(parent_id, '00000000-0000-0000-0000-000000000000'::uuid), name) WHERE (deleted_at IS NULL)"
+    }
+  ]
+}
