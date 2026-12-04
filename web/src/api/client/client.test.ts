@@ -1,0 +1,356 @@
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  createFakeApi,
+  jsonResponse,
+  loginRequestFixture,
+  meFixture,
+  problemResponse,
+  stepUpRequestFixture,
+  systemInfoFixture,
+  type FakeHandler,
+} from '../mocks';
+import { createApiClient } from './client';
+import { ApiError } from './errors';
+
+const baseUrl = 'http://onm.test';
+const id = '00000000-0000-4000-8000-000000000009';
+
+function setup(routes: Record<string, FakeHandler> = {}) {
+  const fake = createFakeApi(routes);
+  const client = createApiClient({ baseUrl, fetch: fake.fetch });
+  const sent = () => fake.requests.map((r) => `${r.method} ${new URL(r.url).pathname}`);
+  return { ...client, fake, sent };
+}
+
+async function failure(call: Promise<unknown>): Promise<ApiError> {
+  const error = await call.then(
+    () => undefined,
+    (e: unknown) => e,
+  );
+  expect(error).toBeInstanceOf(ApiError);
+  return error as ApiError;
+}
+
+describe('request rules', () => {
+  const ok: FakeHandler = () => jsonResponse({});
+  const routes = {
+    [`PATCH /api/v1/auth/me`]: ok,
+    [`PUT /api/v1/settings/example.key`]: ok,
+    [`DELETE /api/v1/sites/${id}`]: () => new Response(null, { status: 204 }),
+  };
+
+  it('sends X-ONM-Request: 1 on every non-GET request and not on GET (D17)', async () => {
+    const { api, fake } = setup(routes);
+
+    await api.GET('/api/v1/auth/me');
+    await api.POST('/api/v1/auth/login', { body: loginRequestFixture });
+    await api.PATCH('/api/v1/auth/me', {
+      body: { display_name: 'Example' },
+      params: { header: { 'If-Match': '"1"' } },
+    });
+    await api.PUT('/api/v1/settings/{key}', {
+      body: { value: true },
+      params: { path: { key: 'example.key' }, header: { 'If-Match': '"1"' } },
+    });
+    await api.DELETE('/api/v1/sites/{siteId}', {
+      params: { path: { siteId: id }, header: { 'If-Match': '"1"' } },
+    });
+
+    expect(fake.requests.map((r) => [r.method, r.headers.get('X-ONM-Request')])).toEqual([
+      ['GET', null],
+      ['POST', '1'],
+      ['PATCH', '1'],
+      ['PUT', '1'],
+      ['DELETE', '1'],
+    ]);
+  });
+
+  it('sends a fresh Idempotency-Key on every POST and on nothing else (D13)', async () => {
+    const { api, fake } = setup(routes);
+
+    await api.POST('/api/v1/auth/login', { body: loginRequestFixture });
+    await api.POST('/api/v1/auth/login', { body: loginRequestFixture });
+    await api.GET('/api/v1/auth/me');
+    await api.DELETE('/api/v1/sites/{siteId}', {
+      params: { path: { siteId: id }, header: { 'If-Match': '"1"' } },
+    });
+
+    const [first, second, get, del] = fake.requests.map((r) => r.headers.get('Idempotency-Key'));
+    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    expect(second).toMatch(/^[0-9a-f-]{36}$/);
+    expect(second).not.toBe(first);
+    expect(get).toBeNull();
+    expect(del).toBeNull();
+  });
+
+  it('keeps an Idempotency-Key chosen by the caller', async () => {
+    const { api, fake } = setup();
+
+    await api.POST('/api/v1/auth/login', {
+      body: loginRequestFixture,
+      headers: { 'Idempotency-Key': 'chosen-by-caller' },
+    });
+
+    expect(fake.requests[0]?.headers.get('Idempotency-Key')).toBe('chosen-by-caller');
+  });
+
+  it('uses same-origin credentials and follows redirects, whatever the call asks', async () => {
+    const { api, fake } = setup();
+
+    await api.GET('/api/v1/auth/me');
+    await api.GET('/api/v1/auth/me', { credentials: 'include', redirect: 'manual' });
+
+    for (const request of fake.requests) {
+      expect(request.credentials).toBe('same-origin');
+      expect(request.redirect).toBe('follow');
+    }
+  });
+
+  it('uses the global fetch when none is given', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(systemInfoFixture));
+    try {
+      const { data } = await createApiClient({ baseUrl }).api.GET('/api/v1/system/info');
+      expect(data).toEqual(systemInfoFixture);
+      expect(spy).toHaveBeenCalledOnce();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('errors', () => {
+  it('parses problem+json into ApiError (D14, D15)', async () => {
+    const { api } = setup({
+      'POST /api/v1/auth/login': () =>
+        problemResponse(422, 'validation-failed', {
+          detail: 'Check the highlighted fields.',
+          errors: [{ pointer: '/username', code: 'required' }, 'not a field error'],
+          merged_into_id: id,
+        }),
+    });
+
+    const error = await failure(api.POST('/api/v1/auth/login', { body: loginRequestFixture }));
+
+    expect(error).toMatchObject({
+      status: 422,
+      code: 'validation-failed',
+      title: 'validation-failed',
+      detail: 'Check the highlighted fields.',
+      correlationId: 'example-correlation-id',
+      fieldErrors: [{ pointer: '/username', code: 'required' }],
+    });
+    expect(error.problem.merged_into_id).toBe(id);
+    expect(error.message).not.toContain(loginRequestFixture.password);
+  });
+
+  it('keeps a problem code it does not know (rule 1)', async () => {
+    const { api } = setup({
+      'GET /api/v1/auth/me': () =>
+        new Response(JSON.stringify({ code: 'added-later', extra: 1 }), { status: 409 }),
+    });
+
+    const error = await failure(api.GET('/api/v1/auth/me'));
+
+    expect(error).toMatchObject({ status: 409, code: 'added-later', fieldErrors: [] });
+  });
+
+  it.each(['<html>Bad Gateway</html>', '', '[1]', 'null'])(
+    'reports a body that is not a problem object (%j) as unknown',
+    async (body) => {
+      const { api } = setup({
+        'GET /api/v1/auth/me': () =>
+          new Response(body, { status: 502, headers: { 'X-Correlation-ID': 'from-header' } }),
+      });
+
+      const error = await failure(api.GET('/api/v1/auth/me'));
+
+      expect(error).toMatchObject({ status: 502, code: 'unknown', correlationId: 'from-header' });
+    },
+  );
+
+  it('passes network failures through unchanged', async () => {
+    const down = new TypeError('network down');
+    const { api } = createApiClient({ baseUrl, fetch: () => Promise.reject(down) });
+
+    await expect(api.GET('/api/v1/auth/me')).rejects.toBe(down);
+  });
+
+  it('ignores unknown response members and enum values (rule 1)', async () => {
+    const newer = { ...meFixture, auth_method: 'added-later', added_later: { a: 1 } };
+    const { api } = setup({ 'GET /api/v1/auth/me': () => jsonResponse(newer) });
+
+    const { data } = await api.GET('/api/v1/auth/me');
+
+    expect(data).toEqual(newer);
+  });
+});
+
+describe('step-up (rule 6)', () => {
+  const create = 'POST /api/v1/sites';
+  const body = { slug: 'example', name: 'Example', timezone: 'UTC' };
+  const required = () => problemResponse(403, 'step-up-required');
+
+  /** Refuses the first `refusals` calls with step-up-required. */
+  function protectedRoute(refusals: number): FakeHandler {
+    let calls = 0;
+    return () => (calls++ < refusals ? required() : jsonResponse({ id }, 201));
+  }
+
+  it('prompts, steps up and retries once with the same body and key', async () => {
+    const { api, fake, sent, setStepUpHandler } = setup({ [create]: protectedRoute(1) });
+    const handler = vi.fn(async () => stepUpRequestFixture.password);
+    setStepUpHandler(handler);
+
+    const { data, response } = await api.POST('/api/v1/sites', { body });
+
+    expect(response.status).toBe(201);
+    expect(data).toEqual({ id });
+    expect(handler).toHaveBeenCalledOnce();
+    expect(sent()).toEqual([create, 'POST /api/v1/auth/step-up', create]);
+    const [first, stepUp, retry] = fake.requests;
+    expect(await stepUp?.json()).toEqual(stepUpRequestFixture);
+    expect(stepUp?.headers.get('X-ONM-Request')).toBe('1');
+    expect(stepUp?.credentials).toBe('same-origin');
+    expect(await retry?.json()).toEqual(body);
+    expect(retry?.headers.get('X-ONM-Request')).toBe('1');
+    expect(retry?.headers.get('Idempotency-Key')).toBe(first?.headers.get('Idempotency-Key'));
+    expect(stepUp?.headers.get('Idempotency-Key')).not.toBe(first?.headers.get('Idempotency-Key'));
+  });
+
+  it('does not retry a second time', async () => {
+    const { api, sent, setStepUpHandler } = setup({ [create]: protectedRoute(2) });
+    const handler = vi.fn(async () => stepUpRequestFixture.password);
+    setStepUpHandler(handler);
+
+    const error = await failure(api.POST('/api/v1/sites', { body }));
+
+    expect(error.code).toBe('step-up-required');
+    expect(handler).toHaveBeenCalledOnce();
+    expect(sent()).toHaveLength(3);
+  });
+
+  it('reports the original error when the user cancels', async () => {
+    const { api, sent, setStepUpHandler } = setup({ [create]: required });
+    setStepUpHandler(async () => null);
+
+    const error = await failure(api.POST('/api/v1/sites', { body }));
+
+    expect(error.code).toBe('step-up-required');
+    expect(sent()).toEqual([create]);
+  });
+
+  it('reports the failure of stepUp and does not retry', async () => {
+    const { api, sent, setStepUpHandler } = setup({
+      [create]: required,
+      'POST /api/v1/auth/step-up': () => problemResponse(429, 'rate-limited'),
+    });
+    setStepUpHandler(async () => stepUpRequestFixture.password);
+
+    const error = await failure(api.POST('/api/v1/sites', { body }));
+
+    expect(error.code).toBe('rate-limited');
+    expect(sent()).toEqual([create, 'POST /api/v1/auth/step-up']);
+  });
+
+  it('never prompts for a refusal of stepUp itself', async () => {
+    const { api, sent, setStepUpHandler } = setup({ 'POST /api/v1/auth/step-up': required });
+    const handler = vi.fn(async () => stepUpRequestFixture.password);
+    setStepUpHandler(handler);
+
+    await failure(api.POST('/api/v1/auth/step-up', { body: stepUpRequestFixture }));
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('sends no password when the call was aborted during the prompt', async () => {
+    const controller = new AbortController();
+    const fake = createFakeApi({ [create]: required });
+    const { api, setStepUpHandler } = createApiClient({
+      baseUrl,
+      // Like the real fetch, refuse a request whose signal is aborted.
+      fetch: async (request) => {
+        request.signal.throwIfAborted();
+        return fake.fetch(request);
+      },
+    });
+    setStepUpHandler(async () => {
+      controller.abort();
+      return stepUpRequestFixture.password;
+    });
+
+    await expect(
+      api.POST('/api/v1/sites', { body, signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fake.requests).toHaveLength(1);
+  });
+
+  it.each(['permission-denied', 'step-up-not-available', 'csrf-check-failed'] as const)(
+    'does not prompt on 403 %s',
+    async (code) => {
+      const { api, setStepUpHandler } = setup({ [create]: () => problemResponse(403, code) });
+      const handler = vi.fn(async () => stepUpRequestFixture.password);
+      setStepUpHandler(handler);
+
+      expect((await failure(api.POST('/api/v1/sites', { body }))).code).toBe(code);
+      expect(handler).not.toHaveBeenCalled();
+    },
+  );
+
+  it('throws without a handler, also after it was removed', async () => {
+    const { api, sent, setStepUpHandler } = setup({ [create]: required });
+    await failure(api.POST('/api/v1/sites', { body }));
+    const handler = vi.fn(async () => stepUpRequestFixture.password);
+    setStepUpHandler(handler)();
+
+    await failure(api.POST('/api/v1/sites', { body }));
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(sent()).toHaveLength(2);
+  });
+});
+
+// A real server and the real fetch: a fake cannot prove that a 307 is followed.
+describe('merged device redirect (rule 5, D20)', () => {
+  let server: Server | undefined;
+
+  afterEach(() => {
+    server?.closeAllConnections();
+    server?.close();
+    server = undefined;
+  });
+
+  it('follows 307 to the survivor', async () => {
+    const survivor = '00000000-0000-4000-8000-00000000000a';
+    const seen: [string | undefined, IncomingHttpHeaders][] = [];
+    server = createServer((req, res) => {
+      seen.push([req.url, req.headers]);
+      if (req.url === `/api/v1/devices/${id}`) {
+        res.writeHead(307, {
+          Location: `/api/v1/devices/${survivor}`,
+          'Content-Type': 'application/problem+json',
+        });
+        res.end(JSON.stringify({ code: 'device-merged', merged_into_id: survivor }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: survivor }));
+    });
+    await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const { api } = createApiClient({ baseUrl: `http://127.0.0.1:${port}` });
+
+    const { data, response } = await api.GET('/api/v1/devices/{deviceId}', {
+      params: { path: { deviceId: id } },
+    });
+
+    expect(seen.map(([url]) => url)).toEqual([
+      `/api/v1/devices/${id}`,
+      `/api/v1/devices/${survivor}`,
+    ]);
+    expect(response.redirected).toBe(true);
+    expect(data?.id).toBe(survivor);
+  });
+});
