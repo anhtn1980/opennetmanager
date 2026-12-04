@@ -1,0 +1,92 @@
+{
+  "table": "change_record",
+  "partition_by": "RANGE (changed_at)",
+  "columns": [
+    {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "changed_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+    },
+    {
+      "name": "site_id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "entity_type",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "entity_id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "op",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "changes",
+      "type": "jsonb",
+      "nullable": false
+    },
+    {
+      "name": "cause_type",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "cause_id",
+      "type": "uuid",
+      "nullable": true
+    },
+    {
+      "name": "job_run_id",
+      "type": "uuid",
+      "nullable": true
+    },
+    {
+      "name": "collector_id",
+      "type": "uuid",
+      "nullable": true
+    }
+  ],
+  "constraints": [
+    {
+      "name": "change_record_pkey",
+      "type": "primary_key",
+      "definition": "PRIMARY KEY (id, changed_at)"
+    },
+    {
+      "name": "ck_change_record__cause_type",
+      "type": "check",
+      "definition": "CHECK ((cause_type = ANY (ARRAY['observation'::text, 'user'::text, 'reconciler'::text, 'system'::text, 'retention'::text])))"
+    },
+    {
+      "name": "ck_change_record__op",
+      "type": "check",
+      "definition": "CHECK ((op = ANY (ARRAY['create'::text, 'update'::text, 'delete'::text, 'restore'::text, 'absent'::text, 'merge'::text, 'split'::text, 'replace'::text, 'relocate'::text, 'promote'::text, 'demote'::text, 'undo'::text])))"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "change_record_pkey",
+      "definition": "CREATE UNIQUE INDEX change_record_pkey ON ONLY onm.change_record USING btree (id, changed_at)"
+    },
+    {
+      "name": "ix_change_record__entity",
+      "definition": "CREATE INDEX ix_change_record__entity ON ONLY onm.change_record USING btree (entity_type, entity_id, changed_at DESC)"
+    },
+    {
+      "name": "ix_change_record__site_time",
+      "definition": "CREATE INDEX ix_change_record__site_time ON ONLY onm.change_record USING btree (site_id, changed_at DESC)"
+    }
+  ]
+}
