@@ -28,7 +28,7 @@ Read and update settings; read audit records.
 ## Acceptance criteria
 - [ ] `listSettings`/`getSetting` (operator+) and `updateSetting` (admin) work on registered non-internal keys with schema validation errors as `422 validation-failed`; internal keys are invisible and unwritable.
 - [ ] `listAuditRecords`/`getAuditRecord` (admin) with the documented filters and keyset pagination; `hash`/`prev_hash` are returned hex-encoded; no write path exists.
-- [ ] Setting updates are audited (`settings.update`).
+- [ ] Setting updates are audited (`settings.changed`, per `api/openapi.yaml`).
 - [ ] Vertical tests via `apptest`; role matrix covered by CARD-M1-40. `go test ./internal/api/handlers/settings/... ./internal/api/handlers/audit/...`.
 - [ ] `make check` passes locally and in CI; every new test was executed and its output is linked in the PR (never report a test as passing unless it ran).
 - [ ] A changelog fragment `docs/change-management/unreleased/CARD-M1-37.md` is added (Reporter folds fragments into CHANGELOG; cards do not edit CHANGELOG, status or handover files).
@@ -48,6 +48,11 @@ Read and update settings; read audit records.
 - Audit export (M2), forwarding (M5).
 - Any change to specs, ADRs, `api/openapi.yaml`, `proto/`, CHANGELOG, status or handover files. If the spec is wrong or silent, stop, record the problem on the issue and return it to the Architect (AGENT_WORKFLOW §4.6).
 - Device configuration writes (disabled until M6).
+
+## Notes from reviews and ADRs (added by the Planner, 2026-12-04)
+- [#76](https://github.com/anhtn1980/opennetmanager/pull/76) finding 8: the validator lets a weak or stale `If-Match` through; each handler must call `CheckIfMatch`, and nothing enforces the call. Test it for `updateSetting`.
+- [#74](https://github.com/anhtn1980/opennetmanager/pull/74): use `Get`/`List`/`Set` (`Set` accepts preconditions); errors are `ErrUnknownKey`, `ErrReadOnly` and `ErrInvalidValue` (`*ValidationError`).
+- [#74](https://github.com/anhtn1980/opennetmanager/pull/74) finding 6: there is no per-key step-up attribute; no M1 key needs it, M2 safety-limit keys will.
 
 ## Evidence (filled in by implementer)
 - PR:

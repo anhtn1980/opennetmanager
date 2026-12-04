@@ -46,6 +46,9 @@ Build the single `onm-server` image (Go binary with embedded UI) for amd64 and a
 - Any change to specs, ADRs, `api/openapi.yaml`, `proto/`, CHANGELOG, status or handover files. If the spec is wrong or silent, stop, record the problem on the issue and return it to the Architect (AGENT_WORKFLOW §4.6).
 - Device configuration writes (disabled until M6).
 
+## Notes from reviews and ADRs (added by the Planner, 2026-12-04)
+- [#73](https://github.com/anhtn1980/opennetmanager/pull/73): `web-build` is not in `BUILD_TARGETS`; the image build must run it before building the server, or the binary embeds a stale UI.
+
 ## Evidence (filled in by implementer)
 - PR:
 - Test output:

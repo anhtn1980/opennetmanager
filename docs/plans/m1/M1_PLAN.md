@@ -717,8 +717,8 @@ Cards may add these without a separate G1 review; anything else is raised first.
 
 - **Go (runtime):** `github.com/jackc/pgx/v5` (MIT), `golang.org/x/crypto` (BSD-3: argon2, hkdf, chacha20poly1305), `github.com/prometheus/client_golang` (Apache-2.0), `github.com/getkin/kin-openapi` (MIT), `github.com/oapi-codegen/runtime` (Apache-2.0), `github.com/google/uuid` (BSD-3), `gopkg.in/yaml.v3` (MIT/Apache-2.0), `google.golang.org/protobuf` and `google.golang.org/grpc` (BSD-3 / Apache-2.0).
 - **Go (tests/tools):** `github.com/testcontainers/testcontainers-go` (MIT), `golang.org/x/tools` (BSD-3, modlint), `oapi-codegen` v2 (Apache-2.0), `buf` (Apache-2.0), `govulncheck` (BSD-3), `go-licenses` (Apache-2.0), `osv-scanner` (Apache-2.0), `gitleaks` (MIT), `syft` (Apache-2.0), `oasdiff` (Apache-2.0), `staticcheck`-class linters through **golangci-lint (GPL-3.0, CI binary only, OQ-M1-14)**.
-- **Node (tools):** Spectral (Apache-2.0), Redocly CLI (MIT), `openapi-typescript` and `openapi-fetch` (MIT), Prism (Apache-2.0), `@apiture/openapi-down-convert` (MIT, fallback only), Playwright (Apache-2.0).
-- **Web:** React, Vite, TypeScript, ESLint, Vitest, `react-router`, `@tanstack/react-query`, `i18next`/`react-i18next` (all MIT/Apache-2.0).
+- **Node (tools):** Spectral (Apache-2.0), Redocly CLI (MIT), `openapi-typescript` and `openapi-fetch` (MIT), Prism (Apache-2.0), `@apiture/openapi-down-convert` (MIT, fallback only), Playwright (Apache-2.0), `license-checker` 25.0.1 (BSD-3-Clause, development tool; [ADR-019](../../change-management/adr/ADR-019-m1-wave2-approvals.md)).
+- **Web:** React, Vite, TypeScript, ESLint, Vitest, `react-router`, `@tanstack/react-query`, `i18next`/`react-i18next` (all MIT/Apache-2.0). Development only ([ADR-019](../../change-management/adr/ADR-019-m1-wave2-approvals.md)): `@eslint/js`, `typescript-eslint`, `@types/react`, `@types/react-dom`, `@types/node` (MIT) and `eslint-plugin-i18next` (ISC).
 - **Test infrastructure:** `snmpsim` (BSD-2, CARD-11 if chosen), PostgreSQL 16, `distroless/static` base image, Trivy or Grype (Apache-2.0).
 
 ## 15. Owner actions outside the cards

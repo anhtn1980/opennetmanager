@@ -52,6 +52,14 @@ Add the supply-chain gates: Go and npm vulnerability scans, license policy, secr
 - Any change to specs, ADRs, `api/openapi.yaml`, `proto/`, CHANGELOG, status or handover files. If the spec is wrong or silent, stop, record the problem on the issue and return it to the Architect (AGENT_WORKFLOW §4.6).
 - Device configuration writes (disabled until M6).
 
+## Notes from reviews and ADRs (added by the Planner, 2026-12-04)
+- [#77](https://github.com/anhtn1980/opennetmanager/pull/77) N2: the `faker` exception matches package and advisory in any lockfile, including a future production use in `web/`.
+- [#77](https://github.com/anhtn1980/opennetmanager/pull/77) N4: `useDefault = true` brings the gitleaks default path allowlist, so both scans skip whole files. Probed as skipped: `package-lock.json`, `go.sum`, binary and PDF names, `prod.gitleaks.toml`, `node_modules/`. Tracked files skipped at review time: `.gitleaks.toml`, the three `package-lock.json` files, `go.mod` and `go.sum` (root and `tools/apigen`). Record as an accepted limitation or add an extra pass.
+- [#77](https://github.com/anhtn1980/opennetmanager/pull/77) finding 8: `check-actions-pinned` accepts any `permissions:` value, including `write-all` and job-level escalation.
+- [#77](https://github.com/anhtn1980/opennetmanager/pull/77) finding 9: `tools_only` needs no approval but excuses any npm development dependency by name and licence; the `dev` flag it relies on can be stale because `npm ci --dry-run` accepts a move to `dependencies` without a lockfile update.
+- [#77](https://github.com/anhtn1980/opennetmanager/pull/77) finding 10: among npm projects only `web/` is licence-scanned.
+- [#77](https://github.com/anhtn1980/opennetmanager/pull/77) finding 11: the card says gitleaks runs on every pull request and push; the push trigger is `main` only (as in `docs/development/CI.md`), and there is no scheduled run.
+
 ## Evidence (filled in by implementer)
 - PR:
 - Test output:

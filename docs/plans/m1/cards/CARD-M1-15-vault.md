@@ -54,6 +54,9 @@ Store secrets envelope-encrypted with a master key held outside the database, an
 - Any change to specs, ADRs, `api/openapi.yaml`, `proto/`, CHANGELOG, status or handover files. If the spec is wrong or silent, stop, record the problem on the issue and return it to the Architect (AGENT_WORKFLOW §4.6).
 - Device configuration writes (disabled until M6).
 
+## Notes from reviews and ADRs (added by the Planner, 2026-12-04)
+- [ADR-018](../../../change-management/adr/ADR-018-maintenance-role-partitions.md): revoke `onm_readonly` access to password, token, session-hash and ciphertext columns.
+
 ## Evidence (filled in by implementer)
 - PR:
 - Test output:

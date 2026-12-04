@@ -49,6 +49,10 @@
 - Any change to specs, ADRs, `api/openapi.yaml`, `proto/`, CHANGELOG, status or handover files. If the spec is wrong or silent, stop, record the problem on the issue and return it to the Architect (AGENT_WORKFLOW §4.6).
 - Device configuration writes (disabled until M6).
 
+## Notes from reviews and ADRs (added by the Planner, 2026-12-04)
+- [ADR-018](../../../change-management/adr/ADR-018-maintenance-role-partitions.md): make `onm_owner` the database owner; create the roles with logins and `GRANT onm_maint TO onm_owner`; the application DSN must not use `options`/`PGOPTIONS`.
+- [#75](https://github.com/anhtn1980/opennetmanager/pull/75), due before this card starts: a configuration key for the redirect port, needed if Compose publishes a different port (443 to 8443). CARD-M1-30 cannot add it and this card does not own the configuration loader; the Planner assigns it.
+
 ## Evidence (filled in by implementer)
 - PR:
 - Test output:

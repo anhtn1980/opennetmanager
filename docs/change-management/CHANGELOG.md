@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-04 — M1 second batch (13 of 50 cards)
+Merged CARD-M1-07, 08, 12, 16, 18 and 19 and a dependency fix (PRs #72–#77, #79; 2026-12-03/04). Added ADR-019 (owner approvals), added its development dependencies to M1_PLAN §14, corrected CARD-M1-16 and CARD-M1-37 (`settings.changed`; `retention.audit_months` minimum 13) and copied the ADR-018 and review follow-ups into the task cards.
+
+### Added
+- Partition manager `internal/platform/partman` (SPEC-001 §3.8, AC-6): creates daily partitions 3 days ahead and monthly partitions 2 months ahead on the `onm_maint` pool, drops expired ones oldest first with an optional `SafeToDrop` veto that runs in the drop transaction (SEC-041), serialises changes with an advisory lock, reports missing partitions (`Check`) and exports `onm_partition_count{parent}` and `onm_partition_drop_total{parent}`.
+- Settings service and registry (`internal/platform/settings`): modules register typed keys with a JSON schema and default; the API view (`Get`/`List`/`Set`) hides internal keys; writes record `updated_by`, are reported to an audit sink as `settings.changed` in the transaction of the change (an aborted change is not audited; a failing sink rolls the change back), refresh the in-process cache and notify subscribers (CARD-M1-16, SEC-040).
+- Initial settings: `auth.viewer_export` (off), `auth.session.idle_minutes` (30; 5–120), `auth.session.absolute_hours` (12; 1–24), `retention.audit_months` (13; minimum 13 per SPEC-001 §3.7), `telemetry.update_check` (off, SEC-064), and the internal `instance.id`, `setup.completed` and `setup.token_hash`.
+- `internal/httpserver` (CARD-M1-18, SEC-016, SEC-017, SEC-018): HTTPS listener (TLS 1.2 or later) with a self-signed ECDSA P-256 certificate generated into the data directory and its SHA-256 fingerprint logged; operator certificates with HSTS; a redirect-only HTTP listener; security headers, correlation id, access log, panic recovery and a 1 MiB body limit with per-route override; static serving of the embedded UI with SPA fallback; graceful shutdown.
+- `internal/api/httpx`: RFC 9457 problem writer driven by `x-onm-problem-types` of the embedded contract, with field errors and correlation id (SEC-018).
+- Request validation middleware (`openapi3filter`) mapping failures to `invalid-request`, `validation-failed`, `unsupported-media-type`, `payload-too-large`, `precondition-required` and `not-found`; unknown and ambiguously repeated query parameters and duplicate JSON members are refused, as are request bodies with invalid UTF-8 or unpaired surrogate escapes. Response validation can be switched on for tests and CI (SEC-018).
+- CSRF check for cookie-authenticated requests: `X-ONM-Request: 1` plus same-origin `Origin`/`Sec-Fetch-Site` (SEC-005).
+- Tamper-evident list cursors (HMAC-SHA-256), `limit` parsing, `ETag`/`If-Match` helpers.
+- Validation never echoes or logs request values; field pointers of operations with `writeOnly` secrets stop at undeclared names (SEC-023).
+- Web scaffold (CARD-M1-08): `web/` project (Vite 7, React 19, TypeScript strict, Vitest) with a placeholder entry point and a committed npm lockfile (SEC-080).
+- ESLint rules, applied to every script extension, that forbid raw HTML sinks, `eval`/`new Function` and literal UI text in components, each proven by a fixture (SEC-020).
+- Build output check that rejects foreign origins, inline scripts/styles, `data:` URLs and `eval` (SEC-021, SEC-017).
+- `web/embed.go`, which embeds `web/dist` into Go, `make/web.mk` and the `ci-web` workflow (check name `web`).
+- Supply-chain CI gates (`ci-security.yml`, `make security`): govulncheck and osv-scanner with expiring exceptions (`tools/ci/vuln-exceptions.yaml`), a Go and web dependency licence policy (`tools/licenses/policy.yaml`), gitleaks secret scanning with an optional pre-commit hook, and checks for lockfile sync and SHA-pinned actions with declared permissions (SPEC-004 SEC-080, SEC-082, SEC-085).
+- `make lint` now includes the pinned-actions check.
+- Gate rules: a vulnerability without a severity rating fails unless excepted; vulnerability exceptions need an approval and expire within 90 days; a tracked `.gitleaksignore`, an error logged by gitleaks or `.gitattributes` cannot switch the secret scan off (probes run in `make security-secrets`).
+- Owner approvals (G1, 2026-12-03): `license-checker` 25.0.1 as a development tool; BlueOak-1.0.0 for the development dependencies `minimatch` 11.0.10 and `@isaacs/nonrecursive-glob-match` 1.1.0 only; `@faker-js/faker` GHSA-qxc2-j82w-r537 accepted until 2027-03-02.
+- Owner approval (G1, 2026-12-04): one secret-scan allow entry in `.gitleaks.toml`, for the placeholder setup token in `internal/api/httpx/validate_test.go` only (rule `generic-api-key`; both path and value must match).
+- Web runtime dependencies `react` and `react-dom` (MIT), and the development dependencies approved in ADR-019.
+
+### Security
+- `SECURITY.md` states the supported versions and the private vulnerability reporting path.
+- Upgraded indirect Go dependencies with known advisories: `github.com/klauspost/compress` 1.20.1 to 1.20.2 (GO-2026-6865 / GHSA-fpmh-frq8-7rj8), `go.opentelemetry.io/otel`, `otel/metric` and `otel/trace` 1.44.0 to 1.47.0 (GO-2026-6974, GO-2026-6975) and `golang.org/x/crypto` 0.58.0 to 0.59.0 (GO-2026-5932). This adds the indirect module `go.opentelemetry.io/otel/log` 1.47.0 (Apache-2.0); `go mod tidy` also moved the indirect modules `logr`, `x/sync`, `x/sys`, `x/text` and `x/term` (PR #79).
+- `tools/apigen` (development tooling, not shipped): `uuid` under `postman-collection` is overridden from 8.3.2 to 11.1.1 (GHSA-w5hq-g745-h8pq).
+
 ## 2026-12-03 — M1 wave 0 and first wave-1 batch
 Merged CARD-M1-01, 02, 04, 05, 09, 10 and 17 (PRs #61, #62, #63, #64, #65, #67, #68, #69). Added ADR-018.
 

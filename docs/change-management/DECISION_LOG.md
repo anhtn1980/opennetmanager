@@ -19,11 +19,13 @@
 | D-015 | Multi-site through outbound remote collectors | Accepted | [ADR-012](adr/ADR-012-multi-site-remote-collectors.md) |
 | D-016 | Device identity reconciliation approach | Accepted | [ADR-013](adr/ADR-013-device-identity-reconciliation.md) |
 | D-017 | Agent delivery workflow and approval gates | Accepted | [ADR-014](adr/ADR-014-agent-delivery-workflow.md) |
-
 | D-018 | M0.5 spec decisions: SPEC-001…004 approved; plugin container (M4), identity roles, no auto-merge, rollups, master key file-only, other recommendations | Accepted | [ADR-015](adr/ADR-015-m0-5-spec-decisions.md) |
-
 | D-019 | SPEC-005 OpenAPI v0 approved; OQ-1…16 accepted (step-up not available to API tokens, `auth.viewer_export`, single-site guard) | Accepted | [ADR-016](adr/ADR-016-spec-005-decisions.md) |
 | D-020 | M1 plan approved (50 cards, 9 waves); OQ-M1-01…18 accepted as recommended | Accepted | [ADR-017](adr/ADR-017-m1-implementation-decisions.md) |
 | D-021 | `onm_maint` manages partitions by owning the partitioned parents (option A); no default `DELETE` | Accepted | [ADR-018](adr/ADR-018-maintenance-role-partitions.md) |
+| D-022 | G1 development dependencies for the web project (`@eslint/js`, `typescript-eslint`, `eslint-plugin-i18next`, `@types/react`, `@types/react-dom`, `@types/node`) and `license-checker` 25.0.1 (owner, 2026-12-03) | Accepted | [ADR-019](adr/ADR-019-m1-wave2-approvals.md) |
+| D-023 | Supply-chain gate: unrated Go advisories fail unless excepted; BlueOak-1.0.0 excepted for `minimatch` 11.0.10 and `@isaacs/nonrecursive-glob-match` 1.1.0 only; `faker` GHSA-qxc2-j82w-r537 excepted until 2027-03-02; dependency upgrades in a separate PR #79 (owner, 2026-12-03) | Accepted | [ADR-019](adr/ADR-019-m1-wave2-approvals.md) |
+| D-024 | PR #75 spec-silent choices and size; PR #76 problem titles, unstated behaviour and size; G1 merges of #73, #75, #76, #77 (owner, 2026-12-03 and 2026-12-04) | Accepted | [ADR-019](adr/ADR-019-m1-wave2-approvals.md) |
+| D-025 | One secret-scan allow entry for a placeholder token in `internal/api/httpx/validate_test.go`, rule `generic-api-key` only (owner, 2026-12-04) | Accepted | [ADR-019](adr/ADR-019-m1-wave2-approvals.md) |
 
 Material decisions require an ADR in `adr/` documenting context, options, decision, consequences and status.

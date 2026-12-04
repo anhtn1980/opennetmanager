@@ -52,6 +52,12 @@ Create the identity and access tables and the repositories behind users, roles, 
 - Any change to specs, ADRs, `api/openapi.yaml`, `proto/`, CHANGELOG, status or handover files. If the spec is wrong or silent, stop, record the problem on the issue and return it to the Architect (AGENT_WORKFLOW §4.6).
 - Device configuration writes (disabled until M6).
 
+## Notes from reviews and ADRs (added by the Planner, 2026-12-04)
+- [ADR-018](../../../change-management/adr/ADR-018-maintenance-role-partitions.md): revoke `onm_readonly` access to password, token, session-hash and ciphertext columns.
+- [ADR-018](../../../change-management/adr/ADR-018-maintenance-role-partitions.md): amend the `setting` snapshot for the new foreign key (`make db-schema-snapshot TABLE=setting AMEND=app_user`).
+- [ADR-018](../../../change-management/adr/ADR-018-maintenance-role-partitions.md): grant `DELETE` to `onm_maint` on retention tables, in this card's migration.
+- [#74](https://github.com/anhtn1980/opennetmanager/pull/74): the settings integration tests drop any foreign key on `onm.setting` in their private database.
+
 ## Evidence (filled in by implementer)
 - PR:
 - Test output:

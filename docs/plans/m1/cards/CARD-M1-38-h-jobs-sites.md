@@ -61,6 +61,9 @@ Read jobs and runs, cancel a run, manage sites and locations.
 - Any change to specs, ADRs, `api/openapi.yaml`, `proto/`, CHANGELOG, status or handover files. If the spec is wrong or silent, stop, record the problem on the issue and return it to the Architect (AGENT_WORKFLOW §4.6).
 - Device configuration writes (disabled until M6).
 
+## Notes from reviews and ADRs (added by the Planner, 2026-12-04)
+- [#76](https://github.com/anhtn1980/opennetmanager/pull/76) finding 8: the validator lets a weak or stale `If-Match` through; each handler must call `CheckIfMatch`, and nothing enforces the call. Test it for `updateSite`, `deleteSite`, `updateLocation` and `deleteLocation`.
+
 ## Evidence (filled in by implementer)
 - PR:
 - Test output:

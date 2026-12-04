@@ -47,6 +47,10 @@ The application frame: routes, layout, navigation, theme, i18n with English and 
 - Any change to specs, ADRs, `api/openapi.yaml`, `proto/`, CHANGELOG, status or handover files. If the spec is wrong or silent, stop, record the problem on the issue and return it to the Architect (AGENT_WORKFLOW §4.6).
 - Device configuration writes (disabled until M6).
 
+## Notes from reviews and ADRs (added by the Planner, 2026-12-04)
+- [#73](https://github.com/anhtn1980/opennetmanager/pull/73) finding 6: the URL allow-list of the build check lives in `web/scripts/` (owned by CARD-M1-08). `new URL(p, "http://localhost")` is rejected, and the Reviewer expects `react-router` to contain such a URL (not verified). The Planner decides who may extend the list.
+- [#73](https://github.com/anhtn1980/opennetmanager/pull/73) findings 3 and 10: `check-dist.mjs` still misses backslash URL forms, newlines inside a scheme, CSS and JavaScript escapes, `const e=eval`, `Function(a,b)`, string `setTimeout`, anything under `https://react.dev/errors/`, scripts or handlers hidden by unusual comment, `title`, `textarea` or end-tag markup, and `javascript:` in a meta refresh. The CSP is the runtime control. The files belong to CARD-M1-08, so a fix needs a Planner assignment.
+
 ## Evidence (filled in by implementer)
 - PR:
 - Test output:

@@ -41,6 +41,12 @@ Create the first administrator safely: a one-time setup token printed on first s
 - Any change to specs, ADRs, `api/openapi.yaml`, `proto/`, CHANGELOG, status or handover files. If the spec is wrong or silent, stop, record the problem on the issue and return it to the Architect (AGENT_WORKFLOW §4.6).
 - Device configuration writes (disabled until M6).
 
+## Notes from reviews and ADRs (added by the Planner, 2026-12-04)
+- [#74](https://github.com/anhtn1980/opennetmanager/pull/74): use `settings.Update` and `tx.Set`.
+- [#74](https://github.com/anhtn1980/opennetmanager/pull/74) re-review C: `Tx.Set` neither returns the replaced value nor takes a precondition, so "exactly one completion wins" needs this card's own lock or constraint (or an extension of `Tx`).
+- [#74](https://github.com/anhtn1980/opennetmanager/pull/74) re-review D: if the callback writes its own audit records through `tx.DB`, do so after its `tx.Set` calls; the opposite order can deadlock against a concurrent settings write.
+- [#74](https://github.com/anhtn1980/opennetmanager/pull/74) re-review E: do not roll back a savepoint that contains a `Set`; the rule is not enforced, and breaking it audits a change that did not happen.
+
 ## Evidence (filled in by implementer)
 - PR:
 - Test output:

@@ -40,6 +40,12 @@ Create and drop time partitions for partitioned parents (audit, change_record in
 - Any change to specs, ADRs, `api/openapi.yaml`, `proto/`, CHANGELOG, status or handover files. If the spec is wrong or silent, stop, record the problem on the issue and return it to the Architect (AGENT_WORKFLOW §4.6).
 - Device configuration writes (disabled until M6).
 
+## Notes from reviews and ADRs (added by the Planner, 2026-12-04)
+- [ADR-018](../../../change-management/adr/ADR-018-maintenance-role-partitions.md): one `ALTER TABLE ... OWNER TO onm_maint` line per partitioned parent.
+- [#72](https://github.com/anhtn1980/opennetmanager/pull/72) finding 1: very large `Retention` values (for example `Months: math.MaxInt`) wrap and report the current partition as expired. Bound them in `Register` and/or never expire a partition that ends after `now`.
+- [#72](https://github.com/anhtn1980/opennetmanager/pull/72) finding 2: retention is fixed at `Register` and a parent cannot be registered twice, while SPEC-001 §3.7 keeps retention in `setting`. A raised `retention.*` value has no effect until restart, so partitions inside the new retention would still be dropped.
+- Findings of [#72](https://github.com/anhtn1980/opennetmanager/pull/72) that need a change in `internal/platform/partman/` are outside this card's owned paths; the Planner assigns that change before CARD-M1-22 and CARD-M1-31.
+
 ## Evidence (filled in by implementer)
 - PR:
 - Test output:

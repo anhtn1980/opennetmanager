@@ -24,8 +24,8 @@ A typed settings registry over the `setting` table that other modules register t
 
 ## Acceptance criteria
 - [ ] `settings.Register(Key{Name, Schema, Default, Writable, Internal})` — modules register keys in their own files; the service validates values against the schema and exposes `Get/Set/List`; `Internal` keys (for example `instance.id`, `setup.completed`, `setup.token_hash`) never appear in API lists and cannot be written through the API.
-- [ ] Initial keys registered by this card: `auth.viewer_export` (bool, default false), `auth.session.idle_minutes` (default 30), `auth.session.absolute_hours` (default 12) with bounds proposed in OQ-M1-10, `retention.audit_months` (default 13, minimum 12 — audit is kept >= 1 year, PRD §4), `telemetry.update_check` (default false, SEC-064), internal `instance.id` (generated once), `setup.completed`, `setup.token_hash`.
-- [ ] Writes record `updated_by` and call an `AuditSink` (action `settings.update`, before/after summary without secrets); in-process cache with change notification.
+- [ ] Initial keys registered by this card: `auth.viewer_export` (bool, default false), `auth.session.idle_minutes` (default 30), `auth.session.absolute_hours` (default 12) with bounds proposed in OQ-M1-10, `retention.audit_months` (default 13, minimum 13 — SPEC-001 §3.7), `telemetry.update_check` (default false, SEC-064), internal `instance.id` (generated once), `setup.completed`, `setup.token_hash`.
+- [ ] Writes record `updated_by` and call an `AuditSink` (action `settings.changed`, per `api/openapi.yaml`, before/after summary without secrets); in-process cache with change notification.
 - [ ] Unit and integration tests: validation errors, defaults, internal keys hidden, `instance.id` stable across restarts. `go test -tags integration ./internal/platform/settings/...`.
 - [ ] `make check` passes locally and in CI; every new test was executed and its output is linked in the PR (never report a test as passing unless it ran).
 - [ ] A changelog fragment `docs/change-management/unreleased/CARD-M1-16.md` is added (Reporter folds fragments into CHANGELOG; cards do not edit CHANGELOG, status or handover files).
