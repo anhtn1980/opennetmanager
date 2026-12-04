@@ -3,11 +3,15 @@ import type { paths } from '../gen/schema';
 import { ApiError } from './errors';
 
 const stepUpPath = '/api/v1/auth/step-up';
+const mergePatchType = 'application/merge-patch+json';
 
 /**
  * Asks the user for the current password (the UI supplies the prompt). Resolve
  * with `null` when the user cancels. The client passes the value to `stepUp`
  * and keeps no copy.
+ *
+ * Calls refused while a prompt or its `stepUp` is pending share it: one prompt,
+ * one `stepUp`. Each call then retries on its own.
  */
 export type StepUpHandler = () => Promise<string | null>;
 
@@ -23,17 +27,83 @@ export interface ApiClient {
    * Typed calls for every operation of `api/openapi.yaml`. A call resolves only
    * for a 2xx answer; any other answer rejects with {@link ApiError}, so the
    * `error` member of the result is never set. Network failures and aborts
-   * reject with the error of `fetch`.
+   * reject with the error of `fetch`. A per-call `fetch` option would bypass
+   * these rules and is rejected.
+   *
+   * When `stepUp` fails, the refused call rejects with the error of `stepUp`,
+   * not with its own: a mistyped password can surface as `401 login-failed`
+   * from, say, a `DELETE`. A handler that ends the session on `401` must
+   * therefore act only on `code === 'unauthenticated'`. The prompt has already
+   * resolved by then, so it cannot show the failure while still open.
+   * Middleware sees these rejections in `onError` (once for `stepUp` and once
+   * for each waiting call); `onResponse` never runs for a non-2xx answer.
    */
   api: Client<paths>;
   /** Registers the step-up prompt. Returns a function that removes it again. */
   setStepUpHandler(handler: StepUpHandler): () => void;
 }
 
+interface PendingStepUp {
+  handler: StepUpHandler;
+  controller: AbortController;
+  /** Calls still waiting for the outcome. */
+  waiters: number;
+  /** True once the password has been handed to `stepUp`. */
+  sending: boolean;
+  done: Promise<boolean>;
+}
+
 /** The client rules of SPEC-005 §3.8 for the cookie-authenticated UI. */
 export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   const network = options.fetch ?? ((request: Request) => globalThis.fetch(request));
   let stepUpHandler: StepUpHandler | undefined;
+  let pending: PendingStepUp | undefined;
+
+  function startStepUp(handler: StepUpHandler): PendingStepUp {
+    const controller = new AbortController();
+    const step: PendingStepUp = { handler, controller, waiters: 0, sending: false, done: run() };
+    return step;
+
+    async function run(): Promise<boolean> {
+      try {
+        // Deferred, so that even a handler that throws at once finds `step` set.
+        const password = await Promise.resolve().then(handler);
+        // Nobody left to retry: the password is not sent.
+        if (password === null || step.waiters === 0) return false;
+        step.sending = true;
+        await api.POST(stepUpPath, { body: { password }, signal: controller.signal });
+        return true;
+      } finally {
+        if (pending === step) pending = undefined;
+      }
+    }
+  }
+
+  /**
+   * Joins the pending step-up, or starts one. Resolves `false` when the user
+   * cancels. An aborted call stops waiting at once; the shared `stepUp` is
+   * aborted only when its last waiter has left.
+   */
+  function steppedUp(handler: StepUpHandler, signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) return Promise.reject(signal.reason);
+    if (pending?.handler !== handler) pending = startStepUp(handler);
+    const step = pending;
+    step.waiters += 1;
+    return new Promise((resolve, reject) => {
+      const leave = () => {
+        step.waiters -= 1;
+        if (step.waiters === 0 && step.sending) {
+          step.controller.abort(signal.reason);
+          if (pending === step) pending = undefined;
+        }
+        reject(signal.reason);
+      };
+      signal.addEventListener('abort', leave, { once: true });
+      void step.done.then(resolve, reject).finally(() => {
+        signal.removeEventListener('abort', leave);
+      });
+    });
+  }
 
   async function send(input: Request): Promise<Response> {
     const request = withClientRules(input);
@@ -54,9 +124,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     ) {
       throw error;
     }
-    const password = await handler();
-    if (password === null) throw error;
-    await api.POST(stepUpPath, { body: { password }, signal: retry.signal });
+    if (!(await steppedUp(handler, retry.signal))) throw error;
 
     // Same Idempotency-Key: the server rejects for step-up before it looks the
     // key up (SPEC-005 §3.2), so no stored 403 can be replayed.
@@ -66,6 +134,13 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   }
 
   const api = createClient<paths>({ baseUrl: options.baseUrl ?? '', fetch: send });
+  api.use({
+    onRequest({ options: call }) {
+      if (call.fetch !== send) {
+        throw new Error('a per-call fetch option bypasses the API client rules');
+      }
+    },
+  });
 
   return {
     api,
@@ -84,6 +159,12 @@ function withClientRules(input: Request): Request {
   const request = new Request(input, { credentials: 'same-origin', redirect: 'follow' });
   if (request.method !== 'GET') {
     request.headers.set('X-ONM-Request', '1'); // rule 2 (D17)
+  }
+  // Every `PATCH` of the contract takes only JSON Merge Patch (D8);
+  // `openapi-fetch` labels any body `application/json`. `Content-Type` is set
+  // exactly when there is a body (`Request.body` is missing in some browsers).
+  if (request.method === 'PATCH' && request.headers.has('Content-Type')) {
+    request.headers.set('Content-Type', mergePatchType);
   }
   // Rule 3 (D13). A key chosen by the caller is kept, so that a user-level retry
   // of the same action can reuse it.

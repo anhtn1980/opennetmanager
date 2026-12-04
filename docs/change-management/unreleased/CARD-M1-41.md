@@ -3,7 +3,8 @@
 ## Added
 - `web/src/api/client/`: typed API client over `openapi-fetch` implementing SPEC-005 §3.8
   (CSRF header `X-ONM-Request`, `Idempotency-Key` on every `POST`, `same-origin` credentials,
-  `ApiError` parsed from problem+json, step-up prompt with a single retry, redirect following,
+  `ApiError` parsed from problem+json, JSON Merge Patch media type on `PATCH`, one shared step-up
+  prompt for parallel refusals with a single retry per call, redirect following,
   cursor page iterator). Non-2xx answers reject with `ApiError`.
 - `web/src/api/mocks/`: synthetic fixtures and an in-process fake API for the M1 operations
   (setup status, login, me, step-up, system info), for tests and local development.

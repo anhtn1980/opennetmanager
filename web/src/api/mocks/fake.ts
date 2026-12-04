@@ -48,7 +48,8 @@ const m1Routes = {
 
 /**
  * Routes are keyed `METHOD /path`. `overrides` replaces or adds routes; any
- * other request is answered with a `404 not-found` problem.
+ * other request is answered with a `404 not-found` problem. Like the server, it
+ * refuses a `PATCH` that is not a JSON Merge Patch with `415`.
  */
 export function createFakeApi(overrides: Record<string, FakeHandler> = {}): FakeApi {
   const routes = new Map<string, FakeHandler>(Object.entries({ ...m1Routes, ...overrides }));
@@ -57,6 +58,10 @@ export function createFakeApi(overrides: Record<string, FakeHandler> = {}): Fake
     requests,
     async fetch(request) {
       requests.push(request.clone());
+      const mediaType = request.headers.get('Content-Type')?.split(';')[0]?.trim();
+      if (request.method === 'PATCH' && mediaType !== 'application/merge-patch+json') {
+        return problemResponse(415, 'unsupported-media-type');
+      }
       const handler = routes.get(`${request.method} ${new URL(request.url).pathname}`);
       return handler === undefined ? problemResponse(404, 'not-found') : handler(request);
     },

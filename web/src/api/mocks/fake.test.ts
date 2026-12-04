@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, createApiClient } from '../client';
 import {
   createFakeApi,
+  jsonResponse,
   loginRequestFixture,
   meFixture,
   setupStatusFixture,
@@ -22,6 +23,22 @@ describe('fake API', () => {
     expect((await api.GET('/api/v1/system/info')).data).toEqual(systemInfoFixture);
 
     expect(await fake.requests[1]?.json()).toEqual(loginRequestFixture);
+  });
+
+  it.each([
+    ['application/merge-patch+json', 200],
+    ['application/merge-patch+json; charset=utf-8', 200],
+    ['application/json', 415],
+    ['', 415],
+  ])('answers a PATCH sent as %j with %i', async (type, status) => {
+    const fake = createFakeApi({ 'PATCH /api/v1/auth/me': () => jsonResponse(meFixture) });
+    const request = new Request(`${baseUrl}/api/v1/auth/me`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': type },
+      body: '{}',
+    });
+
+    expect((await fake.fetch(request)).status).toBe(status);
   });
 
   it('answers any other request with 404 not-found', async () => {

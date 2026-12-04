@@ -85,6 +85,37 @@ describe('request rules', () => {
     expect(del).toBeNull();
   });
 
+  it('sends a PATCH body as application/merge-patch+json and no other body so (D8)', async () => {
+    const { api, fake } = setup(routes);
+    const params = { header: { 'If-Match': '"1"' } };
+
+    const patched = await api.PATCH('/api/v1/auth/me', { body: { display_name: 'Example' }, params });
+    await api.PATCH('/api/v1/auth/me', {
+      body: { display_name: 'Example' },
+      params,
+      headers: { 'Content-Type': 'application/json' },
+    });
+    await api.POST('/api/v1/auth/login', { body: loginRequestFixture });
+
+    expect(patched.response.status).toBe(200);
+    expect(fake.requests.map((r) => r.headers.get('Content-Type'))).toEqual([
+      'application/merge-patch+json',
+      'application/merge-patch+json',
+      'application/json',
+    ]);
+    expect(await fake.requests[0]?.json()).toEqual({ display_name: 'Example' });
+  });
+
+  it('rejects a per-call fetch, which would bypass the rules', async () => {
+    const { api, fake } = setup();
+    const other = vi.fn(async () => jsonResponse(meFixture));
+
+    await expect(api.GET('/api/v1/auth/me', { fetch: other })).rejects.toThrow(/per-call fetch/);
+
+    expect(other).not.toHaveBeenCalled();
+    expect(fake.requests).toHaveLength(0);
+  });
+
   it('keeps an Idempotency-Key chosen by the caller', async () => {
     const { api, fake } = setup();
 
@@ -285,6 +316,184 @@ describe('step-up (rule 6)', () => {
       api.POST('/api/v1/sites', { body, signal: controller.signal }),
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(fake.requests).toHaveLength(1);
+  });
+
+  describe('parallel refusals', () => {
+    const stepUp = 'POST /api/v1/auth/step-up';
+
+    /** Refuses `create` until a `stepUp` has succeeded. */
+    function session(stepUpAnswer: () => Response = () => jsonResponse({})) {
+      let elevated = false;
+      const context = setup({
+        [create]: () => (elevated ? jsonResponse({ id }, 201) : required()),
+        [stepUp]: () => {
+          const answer = stepUpAnswer();
+          elevated ||= answer.ok;
+          return answer;
+        },
+      });
+      const post = (signal?: AbortSignal) => context.api.POST('/api/v1/sites', { body, signal });
+      const stepUps = () => context.sent().filter((line) => line === stepUp).length;
+      return { ...context, post, stepUps };
+    }
+
+    /** A prompt that stays open until the test answers it. */
+    function openPrompt() {
+      let answer: (password: string | null) => void = () => {};
+      const handler = vi.fn(
+        () =>
+          new Promise<string | null>((resolve) => {
+            answer = resolve;
+          }),
+      );
+      return { handler, answer: (password: string | null) => answer(password) };
+    }
+
+    /** Waits until `count` calls have been refused and have joined the prompt. */
+    async function refused(sent: () => string[], count: number) {
+      await vi.waitFor(() => expect(sent().filter((line) => line === create)).toHaveLength(count));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    it('share one prompt and one stepUp, and each retries', async () => {
+      const { post, sent, stepUps, setStepUpHandler } = session();
+      const prompt = openPrompt();
+      setStepUpHandler(prompt.handler);
+
+      const calls = [post(), post(), post()];
+      await refused(sent, 3);
+      prompt.answer(stepUpRequestFixture.password);
+
+      const results = await Promise.all(calls);
+      expect(results.map((r) => r.response.status)).toEqual([201, 201, 201]);
+      expect(prompt.handler).toHaveBeenCalledOnce();
+      expect(stepUps()).toBe(1);
+      expect(sent()).toHaveLength(7);
+    });
+
+    it('share the failure of stepUp, and the next refusal prompts again', async () => {
+      const { post, sent, stepUps, setStepUpHandler } = session(() =>
+        problemResponse(401, 'login-failed'),
+      );
+      const prompt = openPrompt();
+      setStepUpHandler(prompt.handler);
+
+      const calls = [post(), post()].map(failure);
+      await refused(sent, 2);
+      prompt.answer(stepUpRequestFixture.password);
+
+      expect((await Promise.all(calls)).map((e) => e.code)).toEqual(['login-failed', 'login-failed']);
+      expect(stepUps()).toBe(1);
+      const next = failure(post());
+      await refused(sent, 3);
+      prompt.answer(null);
+      expect((await next).code).toBe('step-up-required');
+      expect(prompt.handler).toHaveBeenCalledTimes(2);
+    });
+
+    it('each keep their own error when the user cancels', async () => {
+      const { post, sent, stepUps, setStepUpHandler } = session();
+      const prompt = openPrompt();
+      setStepUpHandler(prompt.handler);
+
+      const calls = [post(), post()].map(failure);
+      await refused(sent, 2);
+      prompt.answer(null);
+
+      const [first, second] = await Promise.all(calls);
+      expect([first?.code, second?.code]).toEqual(['step-up-required', 'step-up-required']);
+      expect(first).not.toBe(second);
+      expect(stepUps()).toBe(0);
+    });
+
+    it('go on when one of them is aborted while the prompt is open', async () => {
+      const { post, sent, stepUps, setStepUpHandler } = session();
+      const prompt = openPrompt();
+      setStepUpHandler(prompt.handler);
+      const controller = new AbortController();
+
+      const aborted = post(controller.signal);
+      const kept = post();
+      await refused(sent, 2);
+      controller.abort();
+
+      // Rejects while the prompt is still open.
+      await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
+      prompt.answer(stepUpRequestFixture.password);
+      expect((await kept).response.status).toBe(201);
+      expect(stepUps()).toBe(1);
+    });
+
+    it('send no password when all were aborted, and a later call reuses the open prompt', async () => {
+      const { post, sent, stepUps, setStepUpHandler } = session();
+      const prompt = openPrompt();
+      setStepUpHandler(prompt.handler);
+      const controller = new AbortController();
+
+      const aborted = post(controller.signal);
+      await refused(sent, 1);
+      controller.abort();
+      await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
+      const later = post();
+      await refused(sent, 2);
+      expect(stepUps()).toBe(0);
+      prompt.answer(stepUpRequestFixture.password);
+
+      expect((await later).response.status).toBe(201);
+      expect(prompt.handler).toHaveBeenCalledOnce();
+    });
+
+    it('do not wait for the prompt of a handler that was replaced', async () => {
+      const { post, sent, setStepUpHandler } = session();
+      const stale = openPrompt();
+      setStepUpHandler(stale.handler);
+      const controller = new AbortController();
+      const first = post(controller.signal);
+      await refused(sent, 1);
+      controller.abort();
+      await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+
+      setStepUpHandler(async () => stepUpRequestFixture.password);
+
+      expect((await post()).response.status).toBe(201);
+      stale.answer(stepUpRequestFixture.password);
+    });
+  });
+
+  it('rejects with the error of a handler that throws at once', async () => {
+    const { api, setStepUpHandler } = setup({ [create]: required });
+    const broken = new Error('no dialog');
+    setStepUpHandler(() => {
+      throw broken;
+    });
+
+    await expect(api.POST('/api/v1/sites', { body })).rejects.toBe(broken);
+  });
+
+  it('aborts stepUp itself when its only waiter is aborted', async () => {
+    const controller = new AbortController();
+    let stepUpSignal: AbortSignal | undefined;
+    const fake = createFakeApi({
+      [create]: required,
+      'POST /api/v1/auth/step-up': () => {
+        controller.abort();
+        return new Promise<Response>(() => {});
+      },
+    });
+    const { api, setStepUpHandler } = createApiClient({
+      baseUrl,
+      fetch: (request) => {
+        if (request.url.endsWith('/step-up')) stepUpSignal = request.signal;
+        return fake.fetch(request);
+      },
+    });
+    setStepUpHandler(async () => stepUpRequestFixture.password);
+
+    await expect(
+      api.POST('/api/v1/sites', { body, signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(stepUpSignal?.aborted).toBe(true);
+    expect(fake.requests).toHaveLength(2);
   });
 
   it.each(['permission-denied', 'step-up-not-available', 'csrf-check-failed'] as const)(
