@@ -97,6 +97,20 @@ func TestProbes(t *testing.T) {
 		t.Fatal(err)
 	}
 	secret := "key = " + syntheticKey() + "\n"
+	// The one allow entry of .gitleaks.toml covers this placeholder in this file
+	// only. The values are assembled here so that this file does not match.
+	const allowedPath = "internal/api/httpx/validate_test.go"
+	token := func(v string) string { return `{"setup_token":"` + v + `"}` + "\n" }
+	placeholder := token("01234567" + "89abcdef")
+	// at commits content under a path with directories.
+	at := func(name, content string) func(*repo) {
+		return func(r *repo) {
+			if err := os.MkdirAll(filepath.Join(r.dir, filepath.Dir(name)), 0o700); err != nil {
+				r.t.Fatal(err)
+			}
+			r.commit(name, content)
+		}
+	}
 	// removed commits a secret and deletes it again: only the history has it.
 	removed := func(r *repo) {
 		r.commit("planted.txt", secret)
@@ -118,7 +132,14 @@ func TestProbes(t *testing.T) {
 		want  string // part of the expected error; empty means the scan passes
 		files bool   // the scan of the files of HEAD must find the secret on its own
 	}{
-		"clean":                  {setup: func(*repo) {}},
+		"clean":               {setup: func(*repo) {}},
+		"allowed placeholder": {setup: at(allowedPath, placeholder)},
+		"placeholder in another file": {
+			setup: at("internal/api/httpx/other_test.go", placeholder), want: "history scan", files: true},
+		"placeholder under another root": {
+			setup: at("copy/"+allowedPath, placeholder), want: "history scan", files: true},
+		"other value in the allowed file": {
+			setup: at(allowedPath, token("fedcba98"+"76543210")), want: "history scan", files: true},
 		"secret in history":      {setup: removed, want: "history scan"},
 		"secret in merge commit": {setup: merged, want: "history scan", files: true},
 		"secret in merge commit, removed later": {setup: func(r *repo) {
