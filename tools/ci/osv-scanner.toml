@@ -1,0 +1,2 @@
+# Passed with --config so that an osv-scanner.toml elsewhere in the tree cannot
+# hide findings. Keep it empty: exceptions belong in vuln-exceptions.yaml.
