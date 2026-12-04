@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-04 — Delegated approval
+Added ADR-020 and AGENT_WORKFLOW §3.1: standing delegation to the coordinating session (autonomy level B).
+
 ## 2026-12-04 — M1 second batch (13 of 50 cards)
 Merged CARD-M1-07, 08, 12, 16, 18 and 19 and a dependency fix (PRs #72–#77, #79; 2026-12-03/04). Added ADR-019 (owner approvals), added its development dependencies to M1_PLAN §14, corrected CARD-M1-16 and CARD-M1-37 (`settings.changed`; `retention.audit_months` minimum 13) and copied the ADR-018 and review follow-ups into the task cards.
 
