@@ -10,6 +10,8 @@
   (setup status, login, me, step-up, system info), for tests and local development.
 - Web runtime dependency `openapi-fetch` 0.17.0 (MIT; M1_PLAN §14), which brings
   `openapi-typescript-helpers` 0.1.0 (MIT).
+- An abort reaches every phase of a call, including the step-up wait, the retry and the body
+  download, also in Node after garbage collection (an aborted call sends no password).
 
 ## Security
 - SEC-005: the client sends the custom CSRF header on every non-`GET` request.

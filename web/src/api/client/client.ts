@@ -58,6 +58,13 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   const network = options.fetch ?? ((request: Request) => globalThis.fetch(request));
   let stepUpHandler: StepUpHandler | undefined;
   let pending: PendingStepUp | undefined;
+  /**
+   * The `Request` objects of the calls in flight. In Node a request follows the
+   * abort of the one it was built from only while both objects are reachable.
+   */
+  const inFlight = new Set<Request[]>();
+  /** The same objects, kept for as long as the body of the answer may be read. */
+  const answered = new WeakMap<Response, Request[]>();
 
   function startStepUp(handler: StepUpHandler): PendingStepUp {
     const controller = new AbortController();
@@ -107,8 +114,22 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
 
   async function send(input: Request): Promise<Response> {
     const request = withClientRules(input);
-    // Cloned before sending: a body can be read only once.
-    const retry = request.clone();
+    const chain = [input, request];
+    inFlight.add(chain);
+    try {
+      const response = await exchange(request, chain);
+      answered.set(response, chain);
+      return response;
+    } finally {
+      inFlight.delete(chain);
+    }
+  }
+
+  async function exchange(request: Request, chain: Request[]): Promise<Response> {
+    // Cloned before sending: a body can be read only once. The clone is used for
+    // its body, never for its signal: Node drops the link between the signals
+    // of a request and its clone at the next garbage collection.
+    const spare = request.clone();
 
     const response = await network(request);
     if (response.ok) return response;
@@ -124,10 +145,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     ) {
       throw error;
     }
-    if (!(await steppedUp(handler, retry.signal))) throw error;
+    if (!(await steppedUp(handler, request.signal))) throw error;
 
     // Same Idempotency-Key: the server rejects for step-up before it looks the
     // key up (SPEC-005 §3.2), so no stored 403 can be replayed.
+    const retry = new Request(spare, { signal: request.signal });
+    chain.push(retry);
     const second = await network(retry);
     if (second.ok) return second;
     throw await ApiError.fromResponse(second);

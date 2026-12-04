@@ -1,5 +1,7 @@
-import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
+import { createServer, type IncomingHttpHeaders, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createFakeApi,
@@ -31,6 +33,24 @@ async function failure(call: Promise<unknown>): Promise<ApiError> {
   );
   expect(error).toBeInstanceOf(ApiError);
   return error as ApiError;
+}
+
+setFlagsFromString('--expose-gc');
+const gc = runInNewContext('gc') as () => void;
+
+/**
+ * Forces garbage collection. Abort tests need it: in Node a `Request` follows an
+ * abort through weak references, so a lost link shows only after a collection.
+ */
+async function collectGarbage(): Promise<void> {
+  const canary = new WeakRef({});
+  for (let round = 0; round < 5; round += 1) {
+    // A new task each time: weak targets are held until the current one ends,
+    // and finalizers that drop abort listeners run between collections.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    gc();
+  }
+  expect(canary.deref()).toBeUndefined();
 }
 
 describe('request rules', () => {
@@ -245,6 +265,8 @@ describe('step-up (rule 6)', () => {
     expect(stepUp?.headers.get('X-ONM-Request')).toBe('1');
     expect(stepUp?.credentials).toBe('same-origin');
     expect(await retry?.json()).toEqual(body);
+    expect(retry?.credentials).toBe('same-origin');
+    expect(retry?.redirect).toBe('follow');
     expect(retry?.headers.get('X-ONM-Request')).toBe('1');
     expect(retry?.headers.get('Idempotency-Key')).toBe(first?.headers.get('Idempotency-Key'));
     expect(stepUp?.headers.get('Idempotency-Key')).not.toBe(first?.headers.get('Idempotency-Key'));
@@ -308,6 +330,7 @@ describe('step-up (rule 6)', () => {
       },
     });
     setStepUpHandler(async () => {
+      await collectGarbage();
       controller.abort();
       return stepUpRequestFixture.password;
     });
@@ -415,6 +438,7 @@ describe('step-up (rule 6)', () => {
       const aborted = post(controller.signal);
       const kept = post();
       await refused(sent, 2);
+      await collectGarbage();
       controller.abort();
 
       // Rejects while the prompt is still open.
@@ -422,6 +446,26 @@ describe('step-up (rule 6)', () => {
       prompt.answer(stepUpRequestFixture.password);
       expect((await kept).response.status).toBe(201);
       expect(stepUps()).toBe(1);
+    });
+
+    it('send no password when the only waiter was aborted before the prompt is answered', async () => {
+      const { post, sent, stepUps, setStepUpHandler } = session();
+      const prompt = openPrompt();
+      setStepUpHandler(prompt.handler);
+      const controller = new AbortController();
+
+      const aborted = post(controller.signal).catch((e: unknown) => e);
+      await refused(sent, 1);
+      await collectGarbage();
+      controller.abort();
+      // Answered at once: the password must not go out even if nobody has seen
+      // the rejection yet.
+      prompt.answer(stepUpRequestFixture.password);
+
+      expect(await aborted).toMatchObject({ name: 'AbortError' });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(stepUps()).toBe(0);
+      expect(sent()).toEqual([create]);
     });
 
     it('send no password when all were aborted, and a later call reuses the open prompt', async () => {
@@ -432,6 +476,7 @@ describe('step-up (rule 6)', () => {
 
       const aborted = post(controller.signal);
       await refused(sent, 1);
+      await collectGarbage();
       controller.abort();
       await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
       const later = post();
@@ -444,12 +489,13 @@ describe('step-up (rule 6)', () => {
     });
 
     it('do not wait for the prompt of a handler that was replaced', async () => {
-      const { post, sent, setStepUpHandler } = session();
+      const { post, sent, stepUps, setStepUpHandler } = session();
       const stale = openPrompt();
       setStepUpHandler(stale.handler);
       const controller = new AbortController();
       const first = post(controller.signal);
       await refused(sent, 1);
+      await collectGarbage();
       controller.abort();
       await expect(first).rejects.toMatchObject({ name: 'AbortError' });
 
@@ -457,6 +503,8 @@ describe('step-up (rule 6)', () => {
 
       expect((await post()).response.status).toBe(201);
       stale.answer(stepUpRequestFixture.password);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(stepUps()).toBe(1);
     });
   });
 
@@ -475,7 +523,8 @@ describe('step-up (rule 6)', () => {
     let stepUpSignal: AbortSignal | undefined;
     const fake = createFakeApi({
       [create]: required,
-      'POST /api/v1/auth/step-up': () => {
+      'POST /api/v1/auth/step-up': async () => {
+        await collectGarbage();
         controller.abort();
         return new Promise<Response>(() => {});
       },
@@ -518,6 +567,90 @@ describe('step-up (rule 6)', () => {
 
     expect(handler).not.toHaveBeenCalled();
     expect(sent()).toHaveLength(2);
+  });
+});
+
+describe('abort of a request in flight, after garbage collection', () => {
+  let server: Server | undefined;
+
+  afterEach(() => {
+    server?.closeAllConnections();
+    server?.close();
+    server = undefined;
+  });
+
+  // The real fetch against a server that never answers the request under test.
+  /** Serves one request on a local port and returns the base URL. */
+  async function serve(listener: RequestListener): Promise<string> {
+    server = createServer(listener);
+    await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
+    return `http://127.0.0.1:${(server?.address() as AddressInfo).port}`;
+  }
+
+  it('cancels the download of the answer', async () => {
+    const url = await serve((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.write('{'); // never finished
+    });
+    const { api } = createApiClient({ baseUrl: url });
+    let answered: () => void = () => {};
+    const headers = new Promise<void>((resolve) => {
+      answered = resolve;
+    });
+    api.use({
+      onResponse() {
+        answered();
+      },
+    });
+    const controller = new AbortController();
+
+    const outcome = api
+      .GET('/api/v1/auth/me', { signal: controller.signal })
+      .catch((e: unknown) => e);
+    await headers;
+    await collectGarbage();
+    controller.abort();
+
+    expect(await outcome).toMatchObject({ name: 'AbortError' });
+  });
+
+  it.each([
+    ['the first request', 1],
+    ['the retry after step-up', 2],
+  ])('cancels %s', async (_name, hanging) => {
+    let creates = 0;
+    let arrived: () => void = () => {};
+    const inFlight = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    const url = await serve((req, res) => {
+      req.resume();
+      if (req.url?.endsWith('/step-up')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{}');
+      } else if (++creates === hanging) {
+        arrived();
+      } else {
+        res.writeHead(403, { 'Content-Type': 'application/problem+json' });
+        res.end(JSON.stringify({ code: 'step-up-required' }));
+      }
+    });
+    const { api, setStepUpHandler } = createApiClient({ baseUrl: url });
+    setStepUpHandler(async () => stepUpRequestFixture.password);
+    const controller = new AbortController();
+
+    const outcome = api
+      .POST('/api/v1/sites', {
+        body: { slug: 'example', name: 'Example', timezone: 'UTC' },
+        signal: controller.signal,
+      })
+      .catch((e: unknown) => e);
+    await inFlight;
+    await collectGarbage();
+    controller.abort();
+
+    expect(await outcome).toMatchObject({ name: 'AbortError' });
+    expect(creates).toBe(hanging);
   });
 });
 
