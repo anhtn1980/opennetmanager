@@ -42,6 +42,9 @@ The partitioned `change_record` table and the recorder that repositories call in
 - Any change to specs, ADRs, `api/openapi.yaml`, `proto/`, CHANGELOG, status or handover files. If the spec is wrong or silent, stop, record the problem on the issue and return it to the Architect (AGENT_WORKFLOW §4.6).
 - Device configuration writes (disabled until M6).
 
+## Notes from reviews and ADRs (added by the Planner, 2026-12-04)
+- [ADR-018](../../../change-management/adr/ADR-018-maintenance-role-partitions.md): one `ALTER TABLE ... OWNER TO onm_maint` line per partitioned parent.
+
 ## Evidence (filled in by implementer)
 - PR:
 - Test output:

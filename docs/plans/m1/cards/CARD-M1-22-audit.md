@@ -51,6 +51,17 @@ Append-only, hash-chained audit records with a writer that redacts secrets and a
 - Any change to specs, ADRs, `api/openapi.yaml`, `proto/`, CHANGELOG, status or handover files. If the spec is wrong or silent, stop, record the problem on the issue and return it to the Architect (AGENT_WORKFLOW §4.6).
 - Device configuration writes (disabled until M6).
 
+## Notes from reviews and ADRs (added by the Planner, 2026-12-04)
+- [ADR-018](../../../change-management/adr/ADR-018-maintenance-role-partitions.md): revoke `UPDATE, DELETE, TRUNCATE` on the audit parent from `onm_app`; test that partition names cannot be updated or deleted by `onm_app`; create audit partitions only on the maintenance pool; grant sequence usage if the anchor is written there.
+- [ADR-018](../../../change-management/adr/ADR-018-maintenance-role-partitions.md): one `ALTER TABLE ... OWNER TO onm_maint` line per partitioned parent.
+- [ADR-018](../../../change-management/adr/ADR-018-maintenance-role-partitions.md): grant `DELETE` to `onm_maint` on any table of this card that is purged by `DELETE` (`onm_maint` has default `SELECT` only).
+- [#74](https://github.com/anhtn1980/opennetmanager/pull/74) re-review A: the writer must also write through a caller's transaction, because `settings.AuditSink.SettingChanged(ctx, tx, event)` passes the transaction of the change (the adapter is bound in CARD-M1-30). This includes the first-use genesis record, with a transaction-scoped append lock (`pg_advisory_xact_lock`) that is then held until that transaction commits. Actor type, source IP and correlation id come from `ctx`.
+- [#74](https://github.com/anhtn1980/opennetmanager/pull/74) re-review B: the writer must handle `seq` gaps. SPEC-001 §4.3 takes `seq` from sequence `audit_record_seq` and also calls the chain gap-free, but a sequence value is not returned on rollback. Either derive `seq` from the previous row under the lock, or the spec and verifier tolerate gaps; if the spec must change, the Architect decides first.
+- [#72](https://github.com/anhtn1980/opennetmanager/pull/72) finding 1: very large `Retention` values (for example `Months: math.MaxInt`) wrap and report the current partition as expired. Bound them in `Register` and/or never expire a partition that ends after `now`.
+- [#72](https://github.com/anhtn1980/opennetmanager/pull/72) finding 2: retention is fixed at `Register` and a parent cannot be registered twice, while SPEC-001 §3.7 keeps retention in `setting`. A raised `retention.*` value has no effect until restart, so partitions inside the new retention would still be dropped.
+- Findings of [#72](https://github.com/anhtn1980/opennetmanager/pull/72) that need a change in `internal/platform/partman/` are outside this card's owned paths; the Planner assigns that change before CARD-M1-22 and CARD-M1-31.
+- [#72](https://github.com/anhtn1980/opennetmanager/pull/72) finding 4: `SafeToDrop` does not freeze the partition. Every append takes the audit advisory lock, the anchor writer takes it too, and no append transaction touches `audit_record` before taking it (otherwise the drop can deadlock). Use the given `tx` for anything touching the parent and raise deferred events outside it (`DropResult.Deferred`).
+
 ## Evidence (filled in by implementer)
 - PR:
 - Test output:

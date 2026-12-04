@@ -46,6 +46,10 @@ Server-side sessions with the SEC-004 cookie rules, step-up marking and login th
 - Any change to specs, ADRs, `api/openapi.yaml`, `proto/`, CHANGELOG, status or handover files. If the spec is wrong or silent, stop, record the problem on the issue and return it to the Architect (AGENT_WORKFLOW §4.6).
 - Device configuration writes (disabled until M6).
 
+## Notes from reviews and ADRs (added by the Planner, 2026-12-04)
+- [#74](https://github.com/anhtn1980/opennetmanager/pull/74) finding 4 (Architect decides before CARD-M1-25 and CARD-M1-30): CARD-M1-09 also has `session.idle_timeout`, `session.absolute_timeout` and `telemetry.update_check`; no document says whether configuration or the setting wins.
+- [#74](https://github.com/anhtn1980/opennetmanager/pull/74) finding 5: `idle <= absolute` is not enforced across `auth.session.idle_minutes` and `auth.session.absolute_hours`; apply both limits independently so the absolute one always caps the session.
+
 ## Evidence (filled in by implementer)
 - PR:
 - Test output:

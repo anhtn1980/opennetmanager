@@ -49,6 +49,15 @@ The single place that assembles config, database pools, audit, settings, HTTP se
 - Any change to specs, ADRs, `api/openapi.yaml`, `proto/`, CHANGELOG, status or handover files. If the spec is wrong or silent, stop, record the problem on the issue and return it to the Architect (AGENT_WORKFLOW §4.6).
 - Device configuration writes (disabled until M6).
 
+## Notes from reviews and ADRs (added by the Planner, 2026-12-04)
+- [#74](https://github.com/anhtn1980/opennetmanager/pull/74) finding 4 (Architect decides before CARD-M1-25 and CARD-M1-30): CARD-M1-09 also has `session.idle_timeout`, `session.absolute_timeout` and `telemetry.update_check`; no document says whether configuration or the setting wins.
+- [#74](https://github.com/anhtn1980/opennetmanager/pull/74): bind `settings.AuditSink` to the audit writer and write through the given `tx`.
+- [#75](https://github.com/anhtn1980/opennetmanager/pull/75): pass `fs.Sub(web.FS, "dist")` as `Options.UI`; set `Options.Route` if the authentication middleware replaces the request; map `*http.MaxBytesError` to `413 payload-too-large`.
+- [#76](https://github.com/anhtn1980/opennetmanager/pull/76) finding 5: the contract-catalogue test does not see the plain problem-code strings of `internal/httpserver`; assert the adapter mapping here.
+- [#76](https://github.com/anhtn1980/opennetmanager/pull/76) finding 7: `ValidatorOptions.MaxBodyBytes` is one global value, while `internal/httpserver` has a per-request `BodyLimit`.
+- [#76](https://github.com/anhtn1980/opennetmanager/pull/76) finding 10: a 1 MiB unauthenticated body on `login` or `setup` costs up to about 110 MB and the rate limiter is M2; the Reviewer recommends a much smaller limit (for example 64 KiB) on those two routes through `BodyLimit`.
+- [#75](https://github.com/anhtn1980/opennetmanager/pull/75) findings 6 to 8 are open with the Architect: no write deadline or connection cap, no shutdown signal for event streams, no client address in the access log.
+
 ## Evidence (filled in by implementer)
 - PR:
 - Test output:

@@ -1,13 +1,15 @@
 # Current Status
 
-**As of:** 2026-12-03
-**Phase:** M1 in progress (7 of 50 cards merged)
+**As of:** 2026-12-04
+**Phase:** M1 in progress (13 of 50 cards merged)
 **Work mode:** Parallel implementation under task cards
 **Repository:** `anhtn1980/opennetmanager`
 
 ## Completed
-- M1 cards 01 (repo skeleton), 02 (CI), 04 (PostgreSQL migrations, ADR-018), 05 (OpenAPI toolchain), 09 (config), 10 (logging and redaction) and 17 (metrics) merged on 2026-12-03.
-- M1 plan merged (PR #9): 50 cards, 9 waves, 25 G0 and 25 G1; 50 GitHub issues (#10–#59) and 28 labels created; ADR-017 accepted.
+- M1 cards merged: 01 (repo skeleton), 02 (CI), 04 (PostgreSQL migrations, ADR-018), 05 (OpenAPI toolchain), 09 (config), 10 (logging and redaction) and 17 (metrics) on 2026-12-03; 07 (supply-chain CI), 08 (web scaffold), 12 (partition manager), 16 (settings), 18 (HTTP server) and 19 (API HTTP helpers) on 2026-12-03/04 (PRs #72–#77).
+- Dependencies with known advisories upgraded (PR #79).
+- Owner approvals of 2026-12-03/04 recorded in [ADR-019](../change-management/adr/ADR-019-m1-wave2-approvals.md).
+- M1 plan merged (PR #9): 50 cards, 9 waves, 25 G0 and 25 G1 as planned; 50 GitHub issues (#10–#59) and 28 labels created; ADR-017 accepted.
 - M0 documentation foundation.
 - Design review 2026-12, PRD v0.1, ADR-001…015, agent workflow, roadmap v2, Apache-2.0 `LICENSE`/`NOTICE`.
 - **Specs approved at G1 (2026-12-02), merged as PRs #2–#5 and #7:**
@@ -24,12 +26,18 @@
 - Rollups: hourly for 90 days, daily for 13 months. The master key is read from a file only. The audit log is hash-chained from M1.
 
 ## Verification evidence
-- CI on `main` at 858ccd3: `ci-go`, `ci-integration` and `ci-api` succeeded (2026-12-03).
-- PR #67 integration job: 26 integration tests ran and passed against PostgreSQL (Reviewer report).
-- Not run yet: vulnerability and licence scans (CARD-M1-07), `buf` on the protos (CARD-M1-06).
+- CI on `main` at de53ed7 (2026-12-04): the workflows `ci-go`, `ci-integration`, `ci-api`, `ci-web` and `ci-security` succeeded. Check runs, all successful: `api`, `go-build`, `go-integration`, `go-lint`, `go-test`, `security-licenses`, `security-policy`, `security-secrets`, `security-vuln`, `web`.
+- PR #77 head 815287e (Reviewer report): `security-vuln` 1 finding, the excepted `faker`, 0 failing; `security-licenses` 273 records, 0 failing; `security-secrets` no leaks in 74 commits and the files of HEAD.
+- PR #79 integration job (Reviewer report): PostgreSQL 16 containers started; the verbose database run shows 78 passes, no skip or failure.
+- Not run yet: `buf` on the protos (CARD-M1-06); the pre-commit secret-scan hook.
+
+## Known gaps in merged code
+- Open Reviewer findings are copied into the task cards ("Notes from reviews and ADRs") and listed in [NEXT_ACTIONS.md](NEXT_ACTIONS.md). The most urgent: very large partition retention values can expire the current partition (PR #72; nothing calls the drop yet).
+- Secret scans skip the files on the gitleaks default path allowlist, including lockfiles, `go.mod`/`go.sum` and `.gitleaks.toml` (PR #77, N4).
+- `redact.String` misses the forms listed in the PR #63 re-review.
 
 ## Not yet implemented
-Authentication, API server, vault, audit, web UI, collectors and deployment are not implemented; there is no runnable server beyond `version` and `migrate`.
+Authentication, vault, audit log, application wiring (no `serve` command: `onm-server` has only `version` and `migrate`), API handlers, UI screens (`web/` is an empty placeholder), collectors, container image and deployment. The HTTP server, API helpers, settings and partition manager exist as packages that the application does not wire yet.
 
 ## Current instruction
 Continue M1: see [NEXT_ACTIONS.md](NEXT_ACTIONS.md).
