@@ -1,0 +1,21 @@
+# Context of deploy/docker/Dockerfile (CARD-M1-45). Everything is excluded unless
+# listed, so local files, credentials and reports cannot reach a build layer
+# (SPEC-004 SEC-085). Add a directory here when the server starts to need it.
+**
+
+!go.mod
+!go.sum
+!LICENSE
+!NOTICE
+!cmd/**
+!internal/**
+!gen/**
+!web/**
+
+web/node_modules
+web/dist
+web/coverage
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
