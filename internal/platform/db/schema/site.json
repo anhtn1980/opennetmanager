@@ -1,0 +1,81 @@
+{
+  "table": "site",
+  "columns": [
+    {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "slug",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "name",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "timezone",
+      "type": "text",
+      "nullable": false,
+      "default": "'UTC'::text"
+    },
+    {
+      "name": "address",
+      "type": "text",
+      "nullable": true
+    },
+    {
+      "name": "attributes",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'{}'::jsonb"
+    },
+    {
+      "name": "deleted_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "ck_site__name",
+      "type": "check",
+      "definition": "CHECK ((char_length(name) <= 120))"
+    },
+    {
+      "name": "ck_site__slug",
+      "type": "check",
+      "definition": "CHECK ((slug ~ '^[a-z0-9-]{1,40}$'::text))"
+    },
+    {
+      "name": "site_pkey",
+      "type": "primary_key",
+      "definition": "PRIMARY KEY (id)"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "site_pkey",
+      "definition": "CREATE UNIQUE INDEX site_pkey ON onm.site USING btree (id)"
+    },
+    {
+      "name": "ux_site__slug",
+      "definition": "CREATE UNIQUE INDEX ux_site__slug ON onm.site USING btree (slug) WHERE (deleted_at IS NULL)"
+    }
+  ]
+}
