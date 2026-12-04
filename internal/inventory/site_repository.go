@@ -41,6 +41,8 @@ type Tx interface {
 	InsertLocation(ctx context.Context, l Location) (Location, error)
 	UpdateLocation(ctx context.Context, l Location) (Location, error)
 	DeleteLocation(ctx context.Context, id uuid.UUID) error
+	// TouchDescendants advances updated_at of every active location below id.
+	TouchDescendants(ctx context.Context, id uuid.UUID) error
 	LocationHasChildren(ctx context.Context, id uuid.UUID) (bool, error)
 	// IsWithin reports whether location id is ancestor or lies below it.
 	IsWithin(ctx context.Context, id, ancestor uuid.UUID) (bool, error)

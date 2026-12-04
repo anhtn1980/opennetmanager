@@ -111,7 +111,7 @@ type Location struct {
 }
 
 // Version is the row version for entity tags. It grows with every update of this
-// location, but not when an ancestor is renamed or moved, which changes Path.
+// location and with every rename or move of an ancestor, which changes Path.
 func (l Location) Version() int64 { return l.UpdatedAt.UnixMicro() }
 
 // NewLocation describes a location to create.

@@ -208,7 +208,21 @@ func TestLocationTree(t *testing.T) {
 	if renamed.Version() <= hq.Version() || renamed.Kind != inventory.KindBuilding || renamed.ParentID != nil {
 		t.Errorf("renamed = %+v", renamed)
 	}
+	// The paths below a renamed location changed, so their versions did too.
+	below := loc(s.GetLocation(ctx, rack.ID))
+	if below.Version() <= rack.Version() {
+		t.Errorf("version below a renamed location: %d, was %d", below.Version(), rack.Version())
+	}
+	loc(s.UpdateLocation(ctx, hq.ID, inventory.LocationChanges{Kind: ptr(inventory.KindOther)}))
+	loc(s.UpdateLocation(ctx, hq.ID, inventory.LocationChanges{Kind: ptr(inventory.KindBuilding)}))
+	if got := loc(s.GetLocation(ctx, rack.ID)); got.Version() != below.Version() {
+		t.Errorf("a change of kind touched the locations below")
+	}
+	grandchild := must[inventory.Page[inventory.Location]](t)(s.ListLocations(ctx, inventory.LocationQuery{ParentID: &rack.ID})).Items[0]
 	moved := loc(move(rack.ID, nil))
+	if got := loc(s.GetLocation(ctx, grandchild.ID)); got.Path != "Rack A / HQ" || got.Version() <= grandchild.Version() {
+		t.Errorf("below a moved location = %+v", got)
+	}
 	if moved.Path != "Rack A" || moved.ParentID != nil {
 		t.Errorf("moved = %+v", moved)
 	}

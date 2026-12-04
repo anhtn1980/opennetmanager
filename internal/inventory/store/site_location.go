@@ -71,6 +71,19 @@ func (t *tx) DeleteLocation(ctx context.Context, id uuid.UUID) error {
 	return t.softDelete(ctx, "onm.location", id)
 }
 
+func (t *tx) TouchDescendants(ctx context.Context, id uuid.UUID) error {
+	_, err := t.t.Exec(ctx, `WITH RECURSIVE sub AS (
+			SELECT id, site_id FROM onm.location WHERE id = $1
+			UNION
+			SELECT c.id, c.site_id FROM onm.location c JOIN sub ON c.site_id = sub.site_id AND c.parent_id = sub.id
+			WHERE c.deleted_at IS NULL
+		) UPDATE onm.location SET `+nextVersion+` WHERE id IN (SELECT id FROM sub WHERE id <> $1)`, id)
+	if err != nil {
+		return translate(err)
+	}
+	return nil
+}
+
 func (t *tx) LocationHasChildren(ctx context.Context, id uuid.UUID) (bool, error) {
 	// The site filter lets the unique index serve the lookup.
 	return value[bool](ctx, t.q, `SELECT EXISTS (SELECT 1 FROM onm.location p JOIN onm.location c

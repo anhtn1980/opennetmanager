@@ -211,10 +211,12 @@ func (s *Service) CreateLocation(ctx context.Context, in NewLocation) (Location,
 	return l, nil
 }
 
-// UpdateLocation renames, retypes or moves an active location.
+// UpdateLocation renames, retypes or moves an active location. A rename or a
+// move also gives everything below it a new version, because their paths change.
 func (s *Service) UpdateLocation(ctx context.Context, id uuid.UUID, c LocationChanges, conditions ...LocationPrecondition) (Location, error) {
 	var out Location
 	err := s.withLocation(ctx, id, conditions, func(tx Tx, l Location) error {
+		before := l
 		set(&l.Name, c.Name)
 		set(&l.Kind, c.Kind)
 		if c.SetParent {
@@ -234,6 +236,11 @@ func (s *Service) UpdateLocation(ctx context.Context, id uuid.UUID, c LocationCh
 		}
 		if _, err := tx.UpdateLocation(ctx, l); err != nil {
 			return err
+		}
+		if l.Name != before.Name || !sameID(l.ParentID, before.ParentID) {
+			if err := tx.TouchDescendants(ctx, l.ID); err != nil {
+				return err
+			}
 		}
 		var err error
 		out, err = checkPaths(ctx, tx, l.ID)
@@ -385,6 +392,10 @@ func page[T any](items []T, limit int, id func(T) uuid.UUID) Page[T] {
 	}
 	next := id(items[limit-1])
 	return Page[T]{Items: items[:limit], Next: &next}
+}
+
+func sameID(a, b *uuid.UUID) bool {
+	return a == b || a != nil && b != nil && *a == *b
 }
 
 func set[T any](dst *T, v *T) {
