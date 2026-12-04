@@ -27,5 +27,6 @@
 | D-023 | Supply-chain gate: unrated Go advisories fail unless excepted; BlueOak-1.0.0 excepted for `minimatch` 11.0.10 and `@isaacs/nonrecursive-glob-match` 1.1.0 only; `faker` GHSA-qxc2-j82w-r537 excepted until 2027-03-02; dependency upgrades in a separate PR #79 (owner, 2026-12-03) | Accepted | [ADR-019](adr/ADR-019-m1-wave2-approvals.md) |
 | D-024 | PR #75 spec-silent choices and size; PR #76 problem titles, unstated behaviour and size; G1 merges of #73, #75, #76, #77 (owner, 2026-12-03 and 2026-12-04) | Accepted | [ADR-019](adr/ADR-019-m1-wave2-approvals.md) |
 | D-025 | One secret-scan allow entry for a placeholder token in `internal/api/httpx/validate_test.go`, rule `generic-api-key` only (owner, 2026-12-04) | Accepted | [ADR-019](adr/ADR-019-m1-wave2-approvals.md) |
+| D-026 | Standing delegation to the coordinating session, autonomy level B, limits in AGENT_WORKFLOW §3.1 (owner, 2026-12-04) | Accepted | [ADR-020](adr/ADR-020-delegated-approval.md) |
 
 Material decisions require an ADR in `adr/` documenting context, options, decision, consequences and status.
