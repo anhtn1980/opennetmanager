@@ -18,10 +18,31 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/anhtn1980/opennetmanager/internal/platform/db/testdb"
 )
 
 // Schema is the PostgreSQL schema that is checked.
 const Schema = "onm"
+
+// Open returns a pool to read a catalogue from, and the function that releases
+// it. It connects to dsn, an already migrated database; if dsn is empty it
+// creates a throwaway database (see testdb) and releasing it drops it.
+func Open(ctx context.Context, dsn string) (*pgxpool.Pool, func(), error) {
+	if dsn != "" {
+		pool, err := pgxpool.New(ctx, dsn)
+		if err != nil {
+			// Not wrapped: the text of the cause may quote the DSN.
+			return nil, nil, errors.New("invalid DSN")
+		}
+		return pool, pool.Close, nil
+	}
+	d, closeDB, err := testdb.Open(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return d.Admin, func() { _ = closeDB() }, nil
+}
 
 // Column is one column of a table.
 type Column struct {

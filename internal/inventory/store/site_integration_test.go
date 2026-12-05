@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
-	collectorstore "github.com/anhtn1980/opennetmanager/internal/collector/store"
 	"github.com/anhtn1980/opennetmanager/internal/inventory"
 	"github.com/anhtn1980/opennetmanager/internal/inventory/store"
 	"github.com/anhtn1980/opennetmanager/internal/platform/db/migrate"
@@ -29,11 +29,21 @@ func testContext(t *testing.T) context.Context {
 	return ctx
 }
 
+// collectorUse stands in for the SiteUse of the collector module, whose store
+// this module may not import (modlint R1): it reports site #1, the site of the
+// built-in collector, as in use, answering through the delete transaction. The
+// real function is tested in internal/collector/store. The two are first put
+// together by the composition root (CARD-M1-30), which must test the pairing.
+func collectorUse(ctx context.Context, tx pgx.Tx, siteID uuid.UUID) (used bool, err error) {
+	err = tx.QueryRow(ctx, "SELECT $1::uuid = $2::uuid", siteID, inventory.DefaultSiteID).Scan(&used)
+	return used, err
+}
+
 // start returns a service on the application role of a fresh database.
 func start(t *testing.T) (context.Context, *testdb.DB, *inventory.Service) {
 	t.Helper()
 	d := testdb.New(t)
-	return testContext(t), d, inventory.NewService(store.New(d.App, collectorstore.SiteInUse))
+	return testContext(t), d, inventory.NewService(store.New(d.App, collectorUse))
 }
 
 func must[T any](t *testing.T) func(T, error) T {
