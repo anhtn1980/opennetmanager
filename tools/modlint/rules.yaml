@@ -1,0 +1,68 @@
+# Module-boundary rules (CARD-M1-03; ADR-002, SPEC-001 §3.1, SPEC-005 §9),
+# enforced by tools/modlint over the non-test and test files of every package.
+#
+# Paths are relative to the module root. "**" stands for zero or more path
+# segments; every other segment is literal. Changing this file changes what the
+# lint allows: a wider "shared" or "database.allow" list weakens the rules.
+
+# Build tags used to list packages. Files are read whatever their constraints;
+# the tags only make directories that hold nothing but tagged files visible.
+build_tags: [integration, contract]
+
+# A module is the first path segment below internal/. "domain: true" modules are
+# subject to R4. A directory below internal/ that is not listed here is treated
+# as a domain module. A listed module does not have to exist yet.
+modules:
+  # Owners named in SPEC-001 §4.
+  - { name: platform, domain: true }
+  - { name: inventory, domain: true }
+  - { name: collector, domain: true }
+  - { name: auth, domain: true }
+  - { name: audit, domain: true }
+  - { name: vault, domain: true }
+  - { name: discovery, domain: true }
+  - { name: scheduler, domain: true }
+  - { name: history, domain: true }
+  - { name: ingest, domain: true }
+  - { name: identity, domain: true }
+  - { name: l2l3, domain: true }
+  - { name: endpoints, domain: true }
+  - { name: topology, domain: true }
+  - { name: pluginhost, domain: true }
+  - { name: metrics, domain: true }
+  - { name: configbackup, domain: true }
+  - { name: events, domain: true }
+  - { name: alerting, domain: true }
+  - { name: notify, domain: true }
+  # Further M1 packages: delivery, composition and cross-cutting code.
+  - { name: api }
+  - { name: authz }
+  - { name: httpserver }
+  - { name: logging }
+  - { name: redact }
+  - { name: app }
+
+# R1: packages any module may import although they are not a module root.
+shared:
+  - internal/platform/**
+  - internal/logging
+  - internal/redact
+  - internal/version
+  - internal/api/gen/**
+
+# R4: packages that domain modules must not import.
+delivery:
+  - internal/api/**
+  - internal/httpserver/**
+  - internal/app/**
+
+# R5: database driver imports and the only packages that may use them.
+database:
+  imports:
+    - database/sql/**
+    - github.com/jackc/pgx/**
+  allow:
+    - internal/**/store
+    - internal/platform/**
+    - internal/audit
+    - internal/history
