@@ -8,6 +8,7 @@ import type { Services } from '../app/services';
 import { CrashNotice } from '../components/CrashNotice';
 import { Loading } from '../components/Loading';
 import { NotFoundPage } from './pages';
+import { localPath } from './returnPath';
 
 /**
  * The route table with the auth guard. The loaders redirect according to the
@@ -15,7 +16,8 @@ import { NotFoundPage } from './pages';
  */
 export function buildRoutes({ session, features }: Services): RouteObject[] {
   // The page a visitor was refused or thrown out of, to go back to after signing
-  // in. Held in memory only, never read from the URL: no open redirect.
+  // in. It comes from the requested URL, so it passes through localPath; it is
+  // held in memory only.
   let returnTo: string | undefined;
 
   function guard(area: Area) {
@@ -26,7 +28,7 @@ export function buildRoutes({ session, features }: Services): RouteObject[] {
         returnTo = undefined;
       } else if (area === 'app' && target === '/login') {
         const { pathname, search } = new URL(request.url);
-        returnTo = pathname + search;
+        returnTo = localPath(pathname, search);
       }
       if (target === undefined) {
         if (area === 'app' && state.status === 'authenticated') returnTo = undefined;

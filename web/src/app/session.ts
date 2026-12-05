@@ -91,21 +91,34 @@ export function createSessionStore({ api }: ApiClient): SessionStore {
     set(next);
   }
 
+  function load(): Promise<void> {
+    if (loading !== undefined) return loading;
+    replace({ status: 'loading' });
+    loading = ask(epoch);
+    return loading;
+  }
+
   async function save(locale: Locale, mine: number): Promise<void> {
     for (let attempt = 1; ; attempt += 1) {
       if (mine !== epoch || state.status !== 'authenticated') return;
+      const userId = state.me.user.id;
       // `If-Match` needs the current entity tag (SPEC-005), so read it first.
       const read = await api.GET('/api/v1/auth/me');
+      if (mine !== epoch) return;
+      // The cookie is shared between tabs: someone else may have signed in since.
+      // Their account is not ours to change; start over as them.
+      if (requireUser(read.data).user.id !== userId) return load();
       const etag = read.response.headers.get('ETag');
       if (etag === null) throw new Error('getMe answered without an ETag');
-      if (mine !== epoch) return;
       try {
         const saved = await api.PATCH('/api/v1/auth/me', {
           params: { header: { 'If-Match': etag } },
           body: { locale },
         });
         const me = requireUser(saved.data);
-        if (mine === epoch) set({ status: 'authenticated', me });
+        if (mine !== epoch) return;
+        if (me.user.id !== userId) return load();
+        set({ status: 'authenticated', me });
         return;
       } catch (error) {
         // Someone else changed the user in between: read again, once.
@@ -120,12 +133,7 @@ export function createSessionStore({ api }: ApiClient): SessionStore {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    load() {
-      if (loading !== undefined) return loading;
-      replace({ status: 'loading' });
-      loading = ask(epoch);
-      return loading;
-    },
+    load,
     signedIn: (me) => replace({ status: 'authenticated', me }),
     signedOut: () => replace({ status: 'anonymous', reason: 'signed-out' }),
     setLocale(locale) {

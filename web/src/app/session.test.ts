@@ -192,6 +192,37 @@ describe('setLocale', () => {
     expect(await Promise.all(bodies)).toEqual([{ locale: 'vi' }, { locale: 'en' }]);
   });
 
+  const other = { ...meFixture.user, id: '00000000-0000-4000-8000-000000000003', locale: 'en' };
+  const asOther = () =>
+    new Response(JSON.stringify({ ...meFixture, user: other }), {
+      headers: { 'Content-Type': 'application/json', ETag: '"1"' },
+    });
+
+  it('does not patch a user who signed in from another tab, and reloads', async () => {
+    let reads = 0;
+    const { store, sent, seen } = setup({
+      'GET /api/v1/auth/me': () => ((reads += 1) === 1 ? meWithTag('"1"') : asOther()),
+    });
+    await store.load();
+    await store.setLocale('vi');
+    expect(sent().filter((line) => line.startsWith('PATCH'))).toEqual([]);
+    // Through `loading`, so that nothing of the former user stays mounted.
+    expect(seen).toEqual(['loading', 'authenticated', 'loading', 'authenticated']);
+    expect(store.getState()).toMatchObject({ me: { user: { id: other.id } } });
+  });
+
+  it('reloads when the saved answer belongs to someone else', async () => {
+    let reads = 0;
+    const { store, seen } = setup({
+      'GET /api/v1/auth/me': () => ((reads += 1) <= 2 ? meWithTag('"1"') : asOther()),
+      'PATCH /api/v1/auth/me': asOther,
+    });
+    await store.load();
+    await store.setLocale('vi');
+    expect(seen).toEqual(['loading', 'authenticated', 'loading', 'authenticated']);
+    expect(store.getState()).toMatchObject({ me: { user: { id: other.id } } });
+  });
+
   it('sends nothing for a visitor who is not signed in', async () => {
     const { store, sent } = setup({ 'GET /api/v1/auth/me': unauthenticated });
     await store.load();

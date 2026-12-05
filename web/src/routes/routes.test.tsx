@@ -127,6 +127,30 @@ describe('auth guard', () => {
   });
 });
 
+// Memory history reads `//host/x` as a host, so the loaders are called with the
+// request a browser history would build.
+describe('return after sign-in', () => {
+  it.each([
+    'http://onm.test//other.example/phish',
+    'http://onm.test/.//other.example/dot',
+    String.raw`http://onm.test\\other.example/backslash`,
+  ])('stays on this origin after %s', async (url) => {
+    const app = start('/login', { api: signedOutRoutes });
+    await app.at('/login');
+    const routes = buildRoutes(app);
+    const visit = async (area: string, requested: string) => {
+      const loader = routes[0]?.children?.find((route) => route.id === area)?.loader;
+      if (typeof loader !== 'function') throw new Error('route table changed');
+      const result: unknown = await loader({ request: new Request(requested) } as never);
+      return result instanceof Response ? result.headers.get('Location') : null;
+    };
+    expect(await visit('app', url)).toBe('/login');
+    app.session.signedIn(meFixture);
+    const target = await visit('login', 'http://onm.test/login');
+    expect(target?.startsWith('/other.example/')).toBe(true);
+  });
+});
+
 describe('shell', () => {
   it('has a top bar, a sidebar and the page', async () => {
     const app = start('/inventory');
