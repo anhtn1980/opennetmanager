@@ -1,5 +1,41 @@
 # Changelog
 
+## 2026-12-04 — M1 third batch (18 of 50 cards)
+Merged CARD-M1-13, 21, 24, 41 and 45 (PRs #82–#86). Added ADR-021 (owner approvals and the delegated merge) and corrected the status of ADR-020 to Accepted.
+
+### Added
+- CARD-M1-45: `onm-server` container image (`deploy/docker/Dockerfile`): web UI and Go server built in stages, linux/amd64 and linux/arm64, `distroless/static` pinned by digest, user `65532:65532`, no shell, writable `/var/lib/onm` (SEC-073, SEC-081).
+- CARD-M1-45: `make image`, `image-multiarch`, `image-verify`, `image-sbom`, `image-scan` and the `ci-image` workflow (check name `image`): smoke test, SPDX SBOMs as CI artifacts (SEC-083), Grype and binary govulncheck gated by `tools/ci/vulngate`. Nothing is pushed to a registry.
+- Migration `0002`: tables `site`, `location` and `collector`, seeded with site #1 (`default`) and the built-in collector #1 (status `offline` until something reports it online).
+- `internal/inventory` with `internal/inventory/store`: list, get, create, update and soft delete of sites and locations, with same-site parents, cycle rejection, computed location paths of at most 600 characters, keyset pages and write preconditions for `If-Match` (row version from `updated_at`).
+- `internal/collector` with `internal/collector/store`: read access to collectors and the check that keeps a site with collectors from being deleted.
+- `internal/auth/password`: Argon2id password hashing as PHC strings (default
+  m=64 MiB, t=3, p=1; settings below m=19 MiB, t=2 are rejected), verification
+  with the stored parameters, `NeedsRehash`, and a dummy verification for unknown
+  users (SPEC-004 SEC-002, SEC-003).
+- Password policy: at least 12 characters, a bundled offline common-password list
+  written for this repository (Apache-2.0), and no overlap with the username or
+  email address; rejections carry machine-readable reasons for the
+  `password-policy` problem.
+- Change history (SPEC-001 §4.16): migration `0007` creates `change_record`, partitioned monthly by `changed_at` and owned by `onm_maint` (ADR-018); `onm_app` may insert and read it but not update or delete rows. Package `internal/history` writes one record per change through the caller's transaction (`Recorder.Record`), redacts values under secret-looking field names and registers the table with the partition manager (13-month retention). No production code calls it yet; the M2 inventory cards will.
+- `web/src/api/client/`: typed API client over `openapi-fetch` implementing SPEC-005 §3.8
+  (CSRF header `X-ONM-Request`, `Idempotency-Key` on every `POST`, `same-origin` credentials,
+  `ApiError` parsed from problem+json, JSON Merge Patch media type on `PATCH`, one shared step-up
+  prompt for parallel refusals with a single retry per call, redirect following,
+  cursor page iterator). Non-2xx answers reject with `ApiError`.
+- `web/src/api/mocks/`: synthetic fixtures and an in-process fake API for the M1 operations
+  (setup status, login, me, step-up, system info), for tests and local development.
+- Web runtime dependency `openapi-fetch` 0.17.0 (MIT; M1_PLAN §14), which brings
+  `openapi-typescript-helpers` 0.1.0 (MIT).
+- An abort reaches every phase of a call, including the step-up wait, the retry and the body
+  download, also in Node after garbage collection (an aborted call sends no password).
+- `golang.org/x/crypto` v0.59.0 moves from an indirect to a direct Go dependency (CARD-M1-21; M1_PLAN §14).
+- Known limits of the client's abort handling (PR #83 findings 11 and 12): in Node, a `parseAs: 'stream'` caller that drops the response can lose an abort after garbage collection, and an abort while a non-2xx body downloads rejects with `ApiError`, not `AbortError`.
+
+### Security
+- SEC-005: the client sends the custom CSRF header on every non-`GET` request.
+- SEC-020: server text in `ApiError` is documented as render-as-text-only.
+
 ## 2026-12-04 — Delegated approval
 Added ADR-020 and AGENT_WORKFLOW §3.1: standing delegation to the coordinating session (autonomy level B).
 
