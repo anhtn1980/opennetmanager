@@ -1,0 +1,22 @@
+# Plugin protocol toolchain (CARD-M1-06; SPEC-003 section 3.12 and section 10 Q1).
+# Used through "make proto-lint", "proto-breaking" and "proto-gen" (make/proto.mk).
+version: v2
+modules:
+  - path: proto
+
+lint:
+  # No exceptions. Adding one needs a reason here and the owner's approval.
+  use:
+    - STANDARD
+
+breaking:
+  use:
+    # The rule set named by SPEC-003 section 3.12.
+    - WIRE_JSON
+    # WIRE_JSON does not report removed declarations, but section 3.12 allows
+    # only additive changes within v1.
+    - ENUM_NO_DELETE
+    - MESSAGE_NO_DELETE
+    - RPC_NO_DELETE
+    - SERVICE_NO_DELETE
+    - PACKAGE_NO_DELETE

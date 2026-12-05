@@ -27,10 +27,7 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/anhtn1980/opennetmanager/internal/platform/db/schematest"
-	"github.com/anhtn1980/opennetmanager/internal/platform/db/testdb"
 )
 
 func main() {
@@ -57,20 +54,14 @@ func run(ctx context.Context, args []string, stdout io.Writer) (err error) {
 		return errors.New("usage: schemasnap -table <name> [-amend <other table>] [-dir <dir>] [-dsn <url>]")
 	}
 
-	var pool *pgxpool.Pool
-	if *dsn != "" {
-		if pool, err = pgxpool.New(ctx, *dsn); err != nil {
+	pool, release, err := schematest.Open(ctx, *dsn)
+	if err != nil {
+		if *dsn != "" {
 			return errors.New("invalid -dsn")
 		}
-		defer pool.Close()
-	} else {
-		d, closeDB, err := testdb.Open(ctx)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = closeDB() }()
-		pool = d.Admin
+		return err
 	}
+	defer release()
 
 	live, err := schematest.Dump(ctx, pool, *table)
 	if err != nil {
