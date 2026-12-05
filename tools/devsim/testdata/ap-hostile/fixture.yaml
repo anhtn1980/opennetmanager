@@ -1,0 +1,18 @@
+# Synthetic device (SPEC-003 section 3.16). The community and passphrases are
+# invented test values.
+fixture_version: 1
+id: ap-hostile
+description: Access point whose strings are hostile (SEC-020)
+device: { vendor: "Example", model: "EX-AP", firmware: "1.0.0", sys_object_id: "1.3.6.1.4.1.32473.1.3" }
+address: 203.0.113.20
+endpoints:
+  snmp:
+    data: snmp/device.snmprec
+    v2c_communities: ["test-community"]
+    v3_users:
+      - { username: "test-user-ap", security_level: auth_priv, auth_protocol: sha256,
+          auth_passphrase: "test-auth-pass", priv_protocol: aes128, priv_passphrase: "test-priv-pass" }
+# Golden observations are M2 work: this file is an empty placeholder.
+expected:
+  inventory.read: { file: expected/inventory.read.json }
+sanitization: { synthetic: true, derived_from: "hand-written" }
