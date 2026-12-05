@@ -1,0 +1,46 @@
+{
+  "app": {
+    "name": "OpenNetManager"
+  },
+  "common": {
+    "loading": "Đang tải…",
+    "retry": "Thử lại",
+    "reload": "Tải lại trang",
+    "backHome": "Về trang chủ"
+  },
+  "language": {
+    "label": "Ngôn ngữ",
+    "en": "English",
+    "vi": "Tiếng Việt",
+    "saveFailed": "Đã đổi ngôn ngữ trên màn hình này nhưng chưa lưu được vào tài khoản của bạn."
+  },
+  "nav": {
+    "label": "Điều hướng chính",
+    "skipToContent": "Chuyển đến nội dung",
+    "home": "Trang chủ",
+    "inventory": "Kho thiết bị"
+  },
+  "area": {
+    "home": "Trang chủ",
+    "inventory": "Kho thiết bị",
+    "discovery": "Dò tìm thiết bị",
+    "endpoints": "Thiết bị đầu cuối",
+    "topology": "Sơ đồ mạng",
+    "changes": "Lịch sử thay đổi",
+    "empty": "Chưa có nội dung để hiển thị."
+  },
+  "auth": {
+    "loginTitle": "Đăng nhập",
+    "loginPlaceholder": "Bản dựng này chưa có biểu mẫu đăng nhập.",
+    "setupTitle": "Thiết lập lần đầu",
+    "setupPlaceholder": "Bản dựng này chưa có biểu mẫu thiết lập."
+  },
+  "errors": {
+    "unreachableTitle": "Không kết nối được máy chủ",
+    "unreachableBody": "Máy chủ không phản hồi như mong đợi. Hãy kiểm tra kết nối rồi thử lại.",
+    "crashTitle": "Đã xảy ra lỗi",
+    "crashBody": "Không thể hiển thị trang này.",
+    "notFoundTitle": "Không tìm thấy trang",
+    "notFoundBody": "Địa chỉ này không có trang nào."
+  }
+}

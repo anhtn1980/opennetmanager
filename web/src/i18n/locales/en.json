@@ -1,0 +1,46 @@
+{
+  "app": {
+    "name": "OpenNetManager"
+  },
+  "common": {
+    "loading": "Loading…",
+    "retry": "Try again",
+    "reload": "Reload page",
+    "backHome": "Back to home"
+  },
+  "language": {
+    "label": "Language",
+    "en": "English",
+    "vi": "Tiếng Việt",
+    "saveFailed": "The language was changed here but could not be saved to your account."
+  },
+  "nav": {
+    "label": "Main navigation",
+    "skipToContent": "Skip to content",
+    "home": "Home",
+    "inventory": "Inventory"
+  },
+  "area": {
+    "home": "Home",
+    "inventory": "Inventory",
+    "discovery": "Discovery",
+    "endpoints": "Endpoints",
+    "topology": "Topology",
+    "changes": "Change history",
+    "empty": "There is nothing to show here yet."
+  },
+  "auth": {
+    "loginTitle": "Sign in",
+    "loginPlaceholder": "The sign-in form is not available in this build yet.",
+    "setupTitle": "First-time setup",
+    "setupPlaceholder": "The setup form is not available in this build yet."
+  },
+  "errors": {
+    "unreachableTitle": "Cannot reach the server",
+    "unreachableBody": "The server did not answer as expected. Check the connection and try again.",
+    "crashTitle": "Something went wrong",
+    "crashBody": "This page could not be displayed.",
+    "notFoundTitle": "Page not found",
+    "notFoundBody": "There is no page at this address."
+  }
+}
