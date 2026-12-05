@@ -5,10 +5,6 @@
 # segments; every other segment is literal. Changing this file changes what the
 # lint allows: a wider "shared" or "database.allow" list weakens the rules.
 
-# Build tags used to list packages. Files are read whatever their constraints;
-# the tags only make directories that hold nothing but tagged files visible.
-build_tags: [integration, contract]
-
 # A module is the first path segment below internal/. "domain: true" modules are
 # subject to R4. A directory below internal/ that is not listed here is treated
 # as a domain module. A listed module does not have to exist yet.

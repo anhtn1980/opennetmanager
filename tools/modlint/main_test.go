@@ -59,6 +59,11 @@ func TestFixtures(t *testing.T) {
 		{"R1 exempts the shared packages", "internal/authz/authz.go", nil},
 		{"R1 allows module roots", "internal/app/app.go", nil},
 
+		{"R1 in a directory hidden by a build tag", "internal/discovery/tagonly/tagonly.go",
+			[]string{"R1 " + local + "internal/inventory/model"}},
+		{"R1 in a directory hidden by the operating system", "internal/discovery/osonly/os_plan9.go",
+			[]string{"R1 " + local + "internal/inventory/model"}},
+
 		{"R2 handler imports a store of another module", "internal/api/handlers/devices/devices.go",
 			[]string{"R1 " + local + "internal/inventory/store", "R2 " + local + "internal/inventory/store"}},
 		{"R2 handler imports a store of its own module", "internal/api/handlers/jobs/jobs.go",
@@ -189,6 +194,30 @@ func TestRun(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Directories the go command never builds are not searched for hidden packages.
+func TestSkippedDirectories(t *testing.T) {
+	rules, err := filepath.Abs("rules.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := fixture(t)
+	const bad = "//go:build never\n\npackage x\n\nimport _ \"database/sql\"\n"
+	for _, name := range []string{"testdata", "vendor", "_x", ".x", "nested"} {
+		sub := filepath.Join(dir, "internal", "history", name)
+		if err := os.MkdirAll(sub, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(sub, "x.go"), bad)
+	}
+	writeFile(t, filepath.Join(dir, "internal", "history", "nested", "go.mod"), "module example.net/nested\n")
+	for _, pattern := range []string{"./internal/history/...", fixtureModule + "/internal/history/..."} {
+		var out bytes.Buffer
+		if status := run([]string{"-C", dir, "-rules", rules, pattern}, &out, &out); status != 0 {
+			t.Errorf("%s: status %d, want 0; output:\n%s", pattern, status, &out)
+		}
 	}
 }
 

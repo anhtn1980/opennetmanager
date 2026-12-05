@@ -14,11 +14,10 @@ import (
 
 // Rules is the content of rules.yaml.
 type Rules struct {
-	BuildTags []string `yaml:"build_tags"`
-	Modules   []Module `yaml:"modules"`
-	Shared    []string `yaml:"shared"`
-	Delivery  []string `yaml:"delivery"`
-	Database  struct {
+	Modules  []Module `yaml:"modules"`
+	Shared   []string `yaml:"shared"`
+	Delivery []string `yaml:"delivery"`
+	Database struct {
 		Imports []string `yaml:"imports"`
 		Allow   []string `yaml:"allow"`
 	} `yaml:"database"`

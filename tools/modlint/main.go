@@ -16,6 +16,8 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,11 +70,7 @@ func lint(dir, rulesPath string, patterns []string) ([]Violation, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	cfg := &packages.Config{
-		Mode:       packages.NeedName | packages.NeedFiles | packages.NeedModule,
-		Dir:        dir,
-		BuildFlags: []string{"-tags=" + strings.Join(rules.BuildTags, ",")},
-	}
+	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedFiles | packages.NeedModule, Dir: dir}
 	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {
 		return nil, 0, err
@@ -81,7 +79,8 @@ func lint(dir, rulesPath string, patterns []string) ([]Violation, int, error) {
 		return nil, 0, fmt.Errorf("no packages match %s", strings.Join(patterns, " "))
 	}
 
-	var violations []Violation
+	var modPath, modDir string
+	checked := map[string]bool{} // by import path
 	for _, pkg := range pkgs {
 		var loadErrs []error
 		for _, e := range pkg.Errors {
@@ -93,7 +92,24 @@ func lint(dir, rulesPath string, patterns []string) ([]Violation, int, error) {
 		if pkg.Module == nil || !pkg.Module.Main {
 			return nil, 0, fmt.Errorf("%s is not a package of the module in %s", pkg.PkgPath, dir)
 		}
-		found, err := checkPackage(rules, pkg.Module.Path, pkg.Module.Dir, pkg.PkgPath)
+		modPath, modDir = pkg.Module.Path, pkg.Module.Dir
+		checked[pkg.PkgPath] = true
+	}
+	// go list leaves out of "x/..." every directory whose files are all
+	// excluded by the build constraints of this run, so find those on disk.
+	for _, pattern := range patterns {
+		found, err := sourceDirs(dir, modPath, modDir, pattern)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, pkgPath := range found {
+			checked[pkgPath] = true
+		}
+	}
+
+	var violations []Violation
+	for _, pkgPath := range slices.Sorted(maps.Keys(checked)) {
+		found, err := checkPackage(rules, modPath, modDir, pkgPath)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -102,7 +118,76 @@ func lint(dir, rulesPath string, patterns []string) ([]Violation, int, error) {
 	slices.SortFunc(violations, func(a, b Violation) int {
 		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Rule, b.Rule))
 	})
-	return violations, len(pkgs), nil
+	return violations, len(checked), nil
+}
+
+// sourceDirs returns the import paths of all directories holding Go files below
+// a recursive pattern, whatever their build constraints. Like the go command it
+// skips testdata, vendor, names starting with "." or "_" and nested modules.
+// Other patterns name their packages themselves and yield nothing.
+func sourceDirs(dir, modPath, modDir, pattern string) ([]string, error) {
+	base, recursive := strings.CutSuffix(filepath.ToSlash(pattern), "/...")
+	if !recursive {
+		return nil, nil
+	}
+	switch rel, inModule := localDir(modPath, base); {
+	case inModule:
+		base = filepath.Join(modDir, rel)
+	case base == "." || base == ".." || strings.HasPrefix(base, "./") || strings.HasPrefix(base, "../"):
+		base = filepath.Join(dir, base)
+	case !filepath.IsAbs(base):
+		return nil, fmt.Errorf("pattern %s: use a relative or module-path pattern", pattern)
+	}
+	root, err := realPath(modDir)
+	if err != nil {
+		return nil, err
+	}
+	if base, err = realPath(base); err != nil {
+		return nil, err
+	}
+	var found []string
+	err = filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && path != base:
+			if name := d.Name(); name == "testdata" || name == "vendor" || ignored(name) {
+				return filepath.SkipDir
+			}
+			if _, err := os.Stat(filepath.Join(path, "go.mod")); !errors.Is(err, fs.ErrNotExist) {
+				return cmp.Or(err, filepath.SkipDir)
+			}
+		case !d.IsDir() && goFile(d.Name()):
+			rel, err := filepath.Rel(root, filepath.Dir(path))
+			if err != nil {
+				return err
+			}
+			pkgPath := modPath
+			if rel != "." {
+				pkgPath += "/" + filepath.ToSlash(rel)
+			}
+			found = append(found, pkgPath)
+		}
+		return nil
+	})
+	return found, err
+}
+
+func realPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}
+
+// ignored reports whether the go command ignores a file or directory name.
+func ignored(name string) bool {
+	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
+}
+
+func goFile(name string) bool {
+	return strings.HasSuffix(name, ".go") && !ignored(name)
 }
 
 // checkPackage reads the imports of every Go file in the package directory,
@@ -122,8 +207,7 @@ func checkPackage(rules *Rules, modPath, modDir, pkgPath string) ([]Violation, e
 	fset := token.NewFileSet()
 	for _, entry := range entries {
 		name := entry.Name()
-		// The go command ignores files that start with "." or "_".
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+		if entry.IsDir() || !goFile(name) {
 			continue
 		}
 		file, err := parser.ParseFile(fset, filepath.Join(abs, name), nil, parser.ImportsOnly)
