@@ -34,7 +34,12 @@ export function buildRoutes({ session, features }: Services): RouteObject[] {
         if (area === 'app' && state.status === 'authenticated') returnTo = undefined;
         return null;
       }
-      return redirect(target === '/' ? (returnTo ?? target) : target);
+      if (target !== '/') return redirect(target);
+      // Used once: a return page that is itself a sign-in screen (from a link to
+      // `//login`) would otherwise send the visitor to it again and again.
+      const back = returnTo ?? target;
+      returnTo = undefined;
+      return redirect(back);
     };
   }
 

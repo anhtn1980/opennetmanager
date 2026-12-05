@@ -151,6 +151,38 @@ describe('return after sign-in', () => {
   });
 });
 
+// A path with two leading slashes is not a known page, so it is guarded like any
+// app page; reduced to one slash it can name a sign-in screen.
+describe('return page that is a sign-in screen', () => {
+  it.each([
+    'http://onm.test//login',
+    'http://onm.test//setup',
+    'http://onm.test//%6Cogin',
+    'http://onm.test//LOGIN',
+  ])('ends in the app, without a loop, after %s', async (url) => {
+    const app = start('/login', { api: signedOutRoutes });
+    await app.at('/login');
+    const routes = buildRoutes(app);
+    const visit = async (path: string) => {
+      const area = /^\/(login|setup)$/i.exec(decodeURI(path))?.[1]?.toLowerCase() ?? 'app';
+      const loader = routes[0]?.children?.find((route) => route.id === area)?.loader;
+      if (typeof loader !== 'function') throw new Error('route table changed');
+      const request = new Request(`http://onm.test${path}`);
+      const result: unknown = await loader({ request } as never);
+      return result instanceof Response ? result.headers.get('Location') : null;
+    };
+    expect(await visit(url.slice('http://onm.test'.length))).toBe('/login');
+    app.session.signedIn(meFixture);
+
+    const seen = ['/login'];
+    for (let next = await visit('/login'); next !== null; next = await visit(next)) {
+      seen.push(next);
+      expect(seen.length).toBeLessThan(5);
+    }
+    expect(seen.at(-1)).toBe('/');
+  });
+});
+
 describe('shell', () => {
   it('has a top bar, a sidebar and the page', async () => {
     const app = start('/inventory');
