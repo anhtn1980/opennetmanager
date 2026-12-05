@@ -141,12 +141,18 @@ func (q *Queries) CreateSession(ctx context.Context, n NewSession) (Session, err
 
 // GetSession returns the session of the digest unless it has expired at now.
 func (q *Queries) GetSession(ctx context.Context, id Digest, now time.Time) (Session, error) {
+	if err := checkNow(now); err != nil {
+		return Session{}, err
+	}
 	return one(ctx, q, scanSession, selectSession+` WHERE s.id_hash = $1 AND s.expires_at > $2`, id[:], now)
 }
 
 // ListSessions returns up to a page of the unexpired sessions of a user, oldest
 // first, following after.
 func (q *Queries) ListSessions(ctx context.Context, userID uuid.UUID, now time.Time, after *SessionPosition, limit int) ([]Session, error) {
+	if err := checkNow(now); err != nil {
+		return nil, err
+	}
 	sql, args := selectSession+` WHERE s.user_id = $1 AND s.expires_at > $2`, []any{userID, now}
 	if after != nil {
 		sql += ` AND (s.created_at, s.id_hash) > ($3, $4)`
@@ -160,6 +166,9 @@ func (q *Queries) ListSessions(ctx context.Context, userID uuid.UUID, now time.T
 // TouchSession notes the use of an unexpired session at now. It writes, and
 // returns true, only if the last noted use is TouchInterval old.
 func (q *Queries) TouchSession(ctx context.Context, id Digest, now time.Time) (bool, error) {
+	if err := checkNow(now); err != nil {
+		return false, err
+	}
 	n, err := q.exec(ctx, `UPDATE onm.user_session SET last_seen_at = $2::timestamptz, updated_at = $2::timestamptz
 		WHERE id_hash = $1 AND expires_at > $2::timestamptz AND last_seen_at <= $3::timestamptz`,
 		id[:], now, now.Add(-TouchInterval))
@@ -168,6 +177,9 @@ func (q *Queries) TouchSession(ctx context.Context, id Digest, now time.Time) (b
 
 // MarkStepUp notes a re-authentication in an unexpired session (SEC-011).
 func (q *Queries) MarkStepUp(ctx context.Context, id Digest, now time.Time) error {
+	if err := checkNow(now); err != nil {
+		return err
+	}
 	return q.execOne(ctx, `UPDATE onm.user_session SET step_up_at = $2::timestamptz, updated_at = $2::timestamptz
 		WHERE id_hash = $1 AND expires_at > $2::timestamptz`, id[:], now)
 }
@@ -175,6 +187,9 @@ func (q *Queries) MarkStepUp(ctx context.Context, id Digest, now time.Time) erro
 // RotateSession gives an unexpired session a new id and keeps everything else
 // (SEC-004). Of two rotations of one id, one succeeds.
 func (q *Queries) RotateSession(ctx context.Context, old, replacement Digest, now time.Time) error {
+	if err := checkNow(now); err != nil {
+		return err
+	}
 	if err := replacement.check("id_hash"); err != nil {
 		return err
 	}
@@ -201,6 +216,9 @@ func (q *Queries) RevokeSessions(ctx context.Context, userID uuid.UUID, keep ...
 // SessionRetention before now and returns how many. It may run on the
 // maintenance pool.
 func (q *Queries) DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error) {
+	if err := checkNow(now); err != nil {
+		return 0, err
+	}
 	var total int64
 	for {
 		n, err := q.exec(ctx, `DELETE FROM onm.user_session WHERE id_hash = ANY(ARRAY(

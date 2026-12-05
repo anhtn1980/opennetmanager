@@ -347,8 +347,10 @@ func (q *Queries) change(ctx context.Context, id uuid.UUID, conditions []Precond
 	return out, nil
 }
 
-// UpdateUser changes a user. It does not end sessions; the caller does where the
-// change calls for it.
+// UpdateUser changes a user. Setting the status to active, which unlocks a
+// locked account (SPEC-005), also clears the count of failed logins, even if the
+// user was active already; the time of the last login stays. It does not end
+// sessions; the caller does where the change calls for it.
 func (q *Queries) UpdateUser(ctx context.Context, id uuid.UUID, c UserChanges, conditions ...Precondition) (User, error) {
 	var status *string
 	if c.Status != nil {
@@ -358,7 +360,8 @@ func (q *Queries) UpdateUser(ctx context.Context, id uuid.UUID, c UserChanges, c
 	return q.change(ctx, id, conditions, func(q *Queries) error {
 		return q.execOne(ctx, `UPDATE onm.app_user SET display_name = coalesce($2, display_name),
 			email = CASE WHEN $3 THEN $4::text::public.citext ELSE email END,
-			status = coalesce($5, status), locale = coalesce($6, locale), `+nextVersion+`
+			status = coalesce($5::text, status), locale = coalesce($6, locale),
+			failed_logins = CASE WHEN $5::text = 'active' THEN 0 ELSE failed_logins END, `+nextVersion+`
 			WHERE id = $1`, id, c.DisplayName, c.SetEmail, email(c.Email), status, c.Locale)
 	})
 }

@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -11,8 +12,10 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -132,6 +135,30 @@ func TestStorableClientValues(t *testing.T) {
 	}
 	if got := address(netip.MustParseAddr("::ffff:192.0.2.1")); got.String() != "192.0.2.1" {
 		t.Errorf("mapped address = %v", got)
+	}
+}
+
+// A zero time would count nothing as expired. It is refused before any query:
+// these calls have no database.
+func TestZeroTimeIsRefused(t *testing.T) {
+	ctx, q, zero := context.Background(), &Queries{}, time.Time{}
+	d := Hash("x")
+	calls := map[string]func() error{
+		"GetSession":            func() error { _, err := q.GetSession(ctx, d, zero); return err },
+		"ListSessions":          func() error { _, err := q.ListSessions(ctx, uuid.Nil, zero, nil, 0); return err },
+		"TouchSession":          func() error { _, err := q.TouchSession(ctx, d, zero); return err },
+		"MarkStepUp":            func() error { return q.MarkStepUp(ctx, d, zero) },
+		"RotateSession":         func() error { return q.RotateSession(ctx, d, Hash("y"), zero) },
+		"DeleteExpiredSessions": func() error { _, err := q.DeleteExpiredSessions(ctx, zero); return err },
+		"LookupToken":           func() error { _, err := q.LookupToken(ctx, d, zero); return err },
+		"ListTokens":            func() error { _, err := q.ListTokens(ctx, TokenQuery{}); return err },
+		"MarkTokenUsed":         func() error { _, err := q.MarkTokenUsed(ctx, uuid.Nil, zero, netip.Addr{}); return err },
+	}
+	for name, call := range calls {
+		var invalid *ValidationError
+		if err := call(); !errors.As(err, &invalid) || invalid.Field != "now" {
+			t.Errorf("%s: error = %v, want a validation error of now", name, err)
+		}
 	}
 }
 

@@ -119,6 +119,9 @@ func (q *Queries) CreateToken(ctx context.Context, n NewToken) (Token, error) {
 // revoked, not expired and of a user that is not deleted. The status of the user
 // is the caller's to check.
 func (q *Queries) LookupToken(ctx context.Context, hash Digest, now time.Time) (Token, error) {
+	if err := checkNow(now); err != nil {
+		return Token{}, err
+	}
 	return one(ctx, q, scanToken, selectToken+` WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND t.expires_at > $2`,
 		hash[:], now)
 }
@@ -136,6 +139,9 @@ func (q *Queries) ListTokens(ctx context.Context, p TokenQuery) ([]Token, error)
 		sql += fmt.Sprintf(" AND t.user_id = $%d", arg(*p.UserID))
 	}
 	if !p.IncludeInactive {
+		if err := checkNow(p.Now); err != nil {
+			return nil, err
+		}
 		sql += fmt.Sprintf(" AND t.revoked_at IS NULL AND t.expires_at > $%d", arg(p.Now))
 	}
 	if p.After != nil {
@@ -149,6 +155,9 @@ func (q *Queries) ListTokens(ctx context.Context, p TokenQuery) ([]Token, error)
 // MarkTokenUsed notes the use of an unrevoked, unexpired token. It writes, and
 // returns true, only if the last noted use is TouchInterval old.
 func (q *Queries) MarkTokenUsed(ctx context.Context, id uuid.UUID, now time.Time, from netip.Addr) (bool, error) {
+	if err := checkNow(now); err != nil {
+		return false, err
+	}
 	n, err := q.exec(ctx, `UPDATE onm.api_token SET last_used_at = $2::timestamptz, last_used_ip = $3,
 		updated_at = $2::timestamptz
 		WHERE id = $1 AND revoked_at IS NULL AND expires_at > $2::timestamptz

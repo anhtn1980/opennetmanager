@@ -9,13 +9,15 @@
 // The rules of authentication belong to the auth services: the store does not
 // check passwords, permissions or timeouts other than the stored expiry, and it
 // does not audit. Times that decide whether something has expired or is due are
-// passed in by the caller.
+// passed in by the caller, and a zero time is refused there: compared with it,
+// nothing would have expired.
 package store
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -55,6 +57,14 @@ var (
 type ValidationError struct{ Field, Reason string }
 
 func (e *ValidationError) Error() string { return "auth store: " + e.Field + ": " + e.Reason }
+
+// checkNow refuses a time that was never set.
+func checkNow(now time.Time) error {
+	if now.IsZero() {
+		return &ValidationError{"now", "is missing"}
+	}
+	return nil
+}
 
 // DefaultLimit and MaxLimit bound the page of a list. A limit may exceed
 // MaxLimit by one, so that a caller can ask whether another page follows.

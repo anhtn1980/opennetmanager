@@ -284,6 +284,72 @@ func TestListUsers(t *testing.T) {
 	wantInvalid(t, "sort", err)
 }
 
+// Setting a user active unlocks it (SPEC-005) without counting as a login.
+func TestUnlockClearsFailedLogins(t *testing.T) {
+	ctx, _, s := start(t)
+	u := addUser(t, ctx, s, "nina")
+	for range 3 {
+		must[int](t)(s.RecordLoginFailure(ctx, u.ID))
+	}
+	failures := func(want int) store.User {
+		t.Helper()
+		c := must[store.Credentials](t)(s.CredentialsByID(ctx, u.ID))
+		if c.FailedLogins != want || c.User.LastLoginAt != nil {
+			t.Errorf("failures = %d, want %d; last login %v", c.FailedLogins, want, c.User.LastLoginAt)
+		}
+		return c.User
+	}
+	update := func(c store.UserChanges, conditions ...store.Precondition) error {
+		_, err := s.UpdateUser(ctx, u.ID, c, conditions...)
+		return err
+	}
+	ok(t, update(store.UserChanges{Status: ptr(store.StatusLocked)}))
+	ok(t, update(store.UserChanges{DisplayName: ptr("Nina")}))
+	ok(t, update(store.UserChanges{Status: ptr(store.StatusDisabled)}))
+	failures(3)
+	stale := errors.New("stale")
+	wantErr(t, "refused unlock", update(store.UserChanges{Status: ptr(store.StatusActive)},
+		func(store.User) error { return stale }), stale)
+	before := failures(3)
+	ok(t, update(store.UserChanges{Status: ptr(store.StatusActive)}))
+	if after := failures(0); after.Status != store.StatusActive || after.Version() <= before.Version() {
+		t.Errorf("unlocked = %+v", after)
+	}
+	// Also for a user that is active but has failures.
+	must[int](t)(s.RecordLoginFailure(ctx, u.ID))
+	ok(t, update(store.UserChanges{Status: ptr(store.StatusActive)}))
+	failures(0)
+}
+
+// An expired session or token does not come back for a time that was never set.
+func TestZeroTimeDoesNotReviveExpired(t *testing.T) {
+	ctx, _, s := start(t)
+	u := addUser(t, ctx, s, "oscar")
+	past := time.Now().Add(-time.Hour)
+	session := must[store.Session](t)(s.CreateSession(ctx, store.NewSession{
+		IDHash: store.Hash("old"), UserID: u.ID, CreatedAt: past.Add(-time.Hour), ExpiresAt: past,
+	}))
+	token := must[store.Token](t)(s.CreateToken(ctx, store.NewToken{
+		UserID: u.ID, Name: "old", Prefix: "onm_iiii", Hash: store.Hash("old-token"), ExpiresAt: past,
+	}))
+	_, err := s.GetSession(ctx, session.IDHash, time.Time{})
+	wantInvalid(t, "now", err)
+	_, err = s.LookupToken(ctx, store.Hash("old-token"), time.Time{})
+	wantInvalid(t, "now", err)
+	_, err = s.ListSessions(ctx, u.ID, time.Time{}, nil, 0)
+	wantInvalid(t, "now", err)
+	_, err = s.ListTokens(ctx, store.TokenQuery{})
+	wantInvalid(t, "now", err)
+	wantInvalid(t, "now", s.MarkStepUp(ctx, session.IDHash, time.Time{}))
+	wantInvalid(t, "now", s.RotateSession(ctx, session.IDHash, store.Hash("new"), time.Time{}))
+	_, err = s.MarkTokenUsed(ctx, token.ID, time.Time{}, netip.Addr{})
+	wantInvalid(t, "now", err)
+	// A list that includes the inactive needs no time.
+	if got := must[[]store.Token](t)(s.ListTokens(ctx, store.TokenQuery{IncludeInactive: true})); len(got) != 1 || got[0].LastUsedAt != nil {
+		t.Errorf("tokens = %+v", got)
+	}
+}
+
 // SPEC-001 AC-4 and card: partial uniques after soft delete.
 func TestDeleteUserFreesNamesAndEndsAccess(t *testing.T) {
 	ctx, d, s := start(t)
