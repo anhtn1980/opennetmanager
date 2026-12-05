@@ -1,0 +1,52 @@
+# Plugin protocol checks (owned by CARD-M1-06; SPEC-003 section 3.12). Required
+# check name: "proto". Steps only call make targets. No paths filters.
+name: ci-proto
+
+on:
+  pull_request:
+    # labeled/unlabeled: the breaking-change check reads the gate:G1 label.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # Pull requests share a group per ref; each push to main gets its own, so no
+  # main commit loses its result to a newer pending run.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  proto:
+    name: proto
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the breaking-change check needs the merge base
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache-dependency-path: |
+            go.sum
+            make/go.mk
+            make/proto.mk
+      - name: Lint the protocol
+        run: make proto-lint
+      - name: Generated code is current
+        run: make proto-gen-check
+      - name: Generated code builds
+        run: make proto-build
+      - name: Test the gates
+        run: make proto-test
+      - name: No unapproved breaking change
+        if: github.event_name == 'pull_request'
+        env:
+          PROTO_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: make proto-breaking

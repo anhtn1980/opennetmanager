@@ -1,0 +1,15 @@
+# Go bindings of the plugin protocol (CARD-M1-06). Run "make proto-gen", which
+# first builds the pinned plugins named below; never edit gen/ by hand. Python
+# generation belongs to the SDK work (M4).
+version: v2
+# gen/go is removed before generating, so no file outlives its .proto.
+clean: true
+inputs:
+  - directory: proto
+plugins:
+  - local: bin/tools/proto-plugins/protoc-gen-go
+    out: gen/go
+    opt: paths=source_relative
+  - local: bin/tools/proto-plugins/protoc-gen-go-grpc
+    out: gen/go
+    opt: paths=source_relative
