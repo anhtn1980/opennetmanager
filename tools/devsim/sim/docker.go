@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -158,11 +159,30 @@ func (c *Config) createArgs(image string) []string {
 	}
 }
 
+// minEngine is the first Docker Engine that accepts gateway_mode_ipv4=isolated.
+// Older engines refuse it or may ignore it, leaving a host address on the bridge.
+const minEngine = 28
+
+func (c *Config) checkEngine(ctx context.Context) error {
+	version, err := c.run(ctx, "version", "--format", "{{.Server.Version}}")
+	if err != nil {
+		return err
+	}
+	first, _, _ := strings.Cut(version, ".")
+	if major, err := strconv.Atoi(first); err != nil || major < minEngine {
+		return fmt.Errorf("docker engine %q: the isolated networks need %d.0 or later", version, minEngine)
+	}
+	return nil
+}
+
 // Up builds the image, creates the networks and starts the simulator. It
 // returns once the simulator answers. On failure it removes what it created.
 func (c *Config) Up(ctx context.Context) (err error) {
 	fixtures, err := c.load()
 	if err != nil {
+		return err
+	}
+	if err := c.checkEngine(ctx); err != nil {
 		return err
 	}
 	dir, err := os.MkdirTemp("", "onm-devsim-")

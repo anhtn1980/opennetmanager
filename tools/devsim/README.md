@@ -21,7 +21,7 @@ Variables: `SIM_NAME` (default `onm-devsim`), `SIM_FIXTURES` (default `tools/dev
 | `<name>-net2` | `198.51.100.0/24` | `.253` | `.1`–`.223` | `.224`–`.252` |
 | `<name>-net3` | `203.0.113.0/24` | `.253` | `.1`–`.223` | `.224`–`.252` |
 
-A Docker bridge holds one IPv4 subnet, hence three networks. They are `--internal` (no NAT, no default route) and, on Docker Engine 27.1 or later, have no host address on the bridge (`gateway_mode_ipv4=isolated`). No port is published. The subnets are fixed, so only one instance fits on a Docker host at a time. `down` removes only objects labelled `onm.devsim=<name>`; the built image is kept.
+A Docker bridge holds one IPv4 subnet, hence three networks. They are `--internal` (no NAT, no default route) and have no host address on the bridge (`gateway_mode_ipv4=isolated`). That needs Docker Engine 28.0 or later; `sim-up` and `sim-smoke` refuse older engines. No port is published. The subnets are fixed, so only one instance fits on a Docker host at a time. `down` removes only objects labelled `onm.devsim=<name>`; the built image is kept.
 
 ## Attaching M2 tests
 Run the test in a container on the networks it needs; the host is not meant to reach the simulator.
@@ -46,6 +46,7 @@ Rules the loader enforces:
 
 - `address`: IPv4 in one of the three subnets, last octet 1–223, unique;
 - `sanitization.synthetic: true`;
+- no `ssh` or `http` endpoint: the schema allows them, but they are refused until their simulation (M4) checks their credentials;
 - addresses anywhere in the files: documentation ranges, `0.0.0.0` or network masks; MACs: `00:00:5e:00:53:xx` or locally administered;
 - enterprise OIDs: `1.3.6.1.4.1.32473` only;
 - communities, user names and passphrases: `[A-Za-z0-9._-]`, containing `test`; passphrases at least 8 characters.

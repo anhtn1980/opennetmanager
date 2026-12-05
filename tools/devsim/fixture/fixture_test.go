@@ -178,6 +178,46 @@ func TestCredentialIsNotEchoed(t *testing.T) {
 	}
 }
 
+func TestLoadRefusesOtherEndpoints(t *testing.T) {
+	// Assembled at run time, like every refused credential in these tests.
+	value := strings.Repeat("Z", 12)
+	for name, endpoint := range map[string]string{
+		"ssh":             "  ssh: { session: ssh/session.yaml, username: " + value + ", password: " + value + " }\n",
+		"http":            "  http: { routes: http/routes.yaml, token: " + value + " }\n",
+		"ssh, test value": "  ssh: { session: ssh/session.yaml, password: test-ssh-pass }\n",
+	} {
+		dir := t.TempDir()
+		write(t, dir, "fixture.yaml", strings.Replace(descriptor, "endpoints:\n", "endpoints:\n"+endpoint, 1))
+		write(t, dir, "snmp/device.snmprec", records)
+		_, err := schema(t).Load(dir)
+		if err == nil || !strings.Contains(err.Error(), "not supported before M4") || strings.Contains(err.Error(), value) {
+			t.Errorf("%s: error = %v", name, err)
+		}
+	}
+}
+
+func TestSchemaFailureHidesValues(t *testing.T) {
+	value := "test-" + strings.Repeat("q", 12)
+	base := strings.Replace(descriptor, "test-auth-pass", value, 1)
+	for name, tc := range map[string]struct{ descriptor, want string }{
+		"unknown property": {base + "owner: someone\n", `at "/": "additionalProperties"`},
+		"unknown in user": {strings.Replace(base, "priv_protocol: aes128", "priv_protocol: aes128, note: x", 1),
+			`at "/endpoints/snmp/v3_users/0": "additionalProperties"`},
+		"wrong type": {strings.Replace(base, `v2c_communities: ["test-community"]`, "v2c_communities: "+value, 1),
+			`at "/endpoints/snmp/v2c_communities": "type"`},
+		"value not in enum": {strings.Replace(base, "auth_protocol: sha256", "auth_protocol: "+value, 1),
+			`at "/endpoints/snmp/v3_users/0/auth_protocol": "enum"`},
+	} {
+		dir := t.TempDir()
+		write(t, dir, "fixture.yaml", tc.descriptor)
+		write(t, dir, "snmp/device.snmprec", records)
+		_, err := schema(t).Load(dir)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), value) {
+			t.Errorf("%s: error = %v, want %q and no value", name, err, tc.want)
+		}
+	}
+}
+
 func TestLoadAllRefusesDuplicates(t *testing.T) {
 	root := t.TempDir()
 	for _, name := range []string{"one", "two"} {

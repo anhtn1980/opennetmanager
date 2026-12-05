@@ -31,6 +31,9 @@ type Descriptor struct {
 	Address   string `json:"address"`
 	Endpoints struct {
 		SNMP *SNMP `json:"snmp"`
+		// Only their presence matters: they are refused.
+		SSH  json.RawMessage `json:"ssh"`
+		HTTP json.RawMessage `json:"http"`
 	} `json:"endpoints"`
 	Sanitization struct {
 		Synthetic bool `json:"synthetic"`
@@ -157,6 +160,11 @@ func (s *Schema) load(dir string) (*Fixture, error) {
 	if err := checkOID(f.Spec.Device.SysObjectID); err != nil {
 		return nil, fmt.Errorf("device.sys_object_id: %w", err)
 	}
+	// The schema allows SSH and HTTP endpoints, but nothing here checks that their
+	// credentials are test values.
+	if f.Spec.Endpoints.SSH != nil || f.Spec.Endpoints.HTTP != nil {
+		return nil, errors.New("endpoints.ssh and endpoints.http are not supported before M4")
+	}
 	snmp := f.Spec.Endpoints.SNMP
 	if snmp == nil {
 		return nil, errors.New("no snmp endpoint: this simulator serves SNMP only")
@@ -207,9 +215,40 @@ func (s *Schema) decode(raw []byte, d *Descriptor) error {
 		return err
 	}
 	if err := s.validate(doc); err != nil {
-		return fmt.Errorf("does not match the schema: %w", err)
+		// The validator's own messages quote the document, credentials included,
+		// so err is neither wrapped nor printed.
+		return fmt.Errorf("does not match the schema: %s", strings.Join(schemaFailures(err), "; "))
 	}
 	return json.Unmarshal(js, d)
+}
+
+// schemaFailures reports where a document failed and on which schema keyword,
+// without any of its values.
+func schemaFailures(err error) []string {
+	var out []string
+	var walk func(error)
+	walk = func(err error) {
+		switch e := err.(type) {
+		case *openapi3.SchemaError:
+			if e.Origin != nil {
+				walk(e.Origin)
+				return
+			}
+			out = append(out, fmt.Sprintf("at %q: %q", "/"+strings.Join(e.JSONPointer(), "/"), e.SchemaField))
+		case openapi3.MultiError:
+			for _, sub := range e {
+				walk(sub)
+			}
+		case interface{ Unwrap() error }:
+			walk(e.Unwrap())
+		}
+	}
+	walk(err)
+	if len(out) == 0 {
+		return []string{"no detail available"}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 const maxFileSize = 16 << 20

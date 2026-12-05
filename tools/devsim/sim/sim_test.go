@@ -120,6 +120,20 @@ func TestNameIsChecked(t *testing.T) {
 	}
 }
 
+func TestUpRefusesOldEngines(t *testing.T) {
+	for version, ok := range map[string]bool{"28.0.0": true, "29.1.3": true, "27.5.1": false, "26.1.4": false, "": false} {
+		var calls int
+		c := &Config{Name: "unit", Schema: "../../../schemas/simulator-fixture.schema.json", Dir: "../testdata",
+			Image: "no-such-directory", Out: io.Discard,
+			docker: func(context.Context, ...string) (string, error) { calls++; return version, nil }}
+		// With an accepted engine, Up goes on and fails at the missing image.
+		err := c.Up(context.Background())
+		if refused := err != nil && strings.Contains(err.Error(), "28.0 or later"); refused == ok || calls != 1 {
+			t.Errorf("engine %q: error = %v after %d docker calls", version, err, calls)
+		}
+	}
+}
+
 func TestImageTagIgnoresLineEndings(t *testing.T) {
 	tag := func(content string) string {
 		dir := t.TempDir()
