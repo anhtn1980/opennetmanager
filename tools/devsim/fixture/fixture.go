@@ -228,19 +228,17 @@ func schemaFailures(err error) []string {
 	var out []string
 	var walk func(error)
 	walk = func(err error) {
-		switch e := err.(type) {
-		case *openapi3.SchemaError:
-			if e.Origin != nil {
-				walk(e.Origin)
-				return
+		// A schema error that groups others holds them in a MultiError further
+		// down its chain; only the innermost failures are reported.
+		var group openapi3.MultiError
+		var failure *openapi3.SchemaError
+		switch {
+		case errors.As(err, &group):
+			for _, e := range group {
+				walk(e)
 			}
-			out = append(out, fmt.Sprintf("at %q: %q", "/"+strings.Join(e.JSONPointer(), "/"), e.SchemaField))
-		case openapi3.MultiError:
-			for _, sub := range e {
-				walk(sub)
-			}
-		case interface{ Unwrap() error }:
-			walk(e.Unwrap())
+		case errors.As(err, &failure):
+			out = append(out, fmt.Sprintf("at %q: %q", "/"+strings.Join(failure.JSONPointer(), "/"), failure.SchemaField))
 		}
 	}
 	walk(err)
