@@ -39,7 +39,7 @@ docker start --attach my-test
 Create `<dir>/<fixture-id>/` with:
 
 - `fixture.yaml`: see `schemas/simulator-fixture.schema.json` and `testdata/l2-switch/`;
-- `snmp/device.snmprec`: one `OID|TAG|VALUE` per line, in ascending OID order. Tags: `2` Integer, `4` String, `4x` String in hex, `5` Null, `6` OID, `64` IpAddress (`64x` hex), `65` Counter32, `66` Gauge32, `67` TimeTicks, `68x` Opaque, `70` Counter64. Escaped values (`4e`) and variation modules (`2:module`) are refused;
+- `snmp/device.snmprec`: one `OID|TAG|VALUE` per line, in ascending OID order. Tags: `2` Integer, `4` String, `4x` String in hex, `5` Null, `6` OID, `64` IpAddress (`64x` hex), `65` Counter32, `66` Gauge32, `67` TimeTicks, `70` Counter64. Numeric values must be numbers and Null must be empty. Opaque (`68`), escaped values (`4e`) and variation modules (`2:module`) are refused;
 - the files named under `expected`. Golden observations are M2 work; the baseline files hold `[]`.
 
 Rules the loader enforces:

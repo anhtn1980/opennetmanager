@@ -129,11 +129,11 @@ func (r Record) Bytes() ([]byte, error) {
 }
 
 // Tags the fixtures may use. Variation modules ("4:name") can run commands in
-// the simulator and escaped values ("4e") hide content from sanitisation, so
-// neither is accepted.
+// the simulator; escaped values ("4e") and Opaque values ("68") hide content
+// from sanitisation. None of them is accepted.
 var tags = map[string]bool{
 	"2": true, "4": true, "4x": true, "5": true, "6": true, "64": true,
-	"64x": true, "65": true, "66": true, "67": true, "68x": true, "70": true,
+	"64x": true, "65": true, "66": true, "67": true, "70": true,
 }
 
 var oidPattern = regexp.MustCompile(`^[0-2](\.(0|[1-9][0-9]{0,9}))+$`)
@@ -205,6 +205,24 @@ func checkValue(r Record) error {
 			return fmt.Errorf("MAC %s is neither a documentation nor a locally administered address", net.HardwareAddr(b))
 		}
 		return checkText(string(b))
+	// The remaining values must be what their tag says, so that no text escapes
+	// the checks above.
+	case "2":
+		if _, err := strconv.ParseInt(r.Value, 10, 32); err != nil {
+			return fmt.Errorf("value of tag %s is not a 32-bit integer", r.Tag)
+		}
+	case "65", "66", "67":
+		if _, err := strconv.ParseUint(r.Value, 10, 32); err != nil {
+			return fmt.Errorf("value of tag %s is not an unsigned 32-bit integer", r.Tag)
+		}
+	case "70":
+		if _, err := strconv.ParseUint(r.Value, 10, 64); err != nil {
+			return fmt.Errorf("value of tag %s is not an unsigned 64-bit integer", r.Tag)
+		}
+	case "5":
+		if r.Value != "" {
+			return errors.New("a Null value must be empty")
+		}
 	}
 	return nil
 }
