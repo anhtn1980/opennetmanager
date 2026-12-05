@@ -1,0 +1,55 @@
+{
+  "table": "user_role",
+  "columns": [
+    {
+      "name": "user_id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "role_key",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "site_id",
+      "type": "uuid",
+      "nullable": true
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "fk_user_role__role_key",
+      "type": "foreign_key",
+      "definition": "FOREIGN KEY (role_key) REFERENCES onm.role(key) ON DELETE RESTRICT"
+    },
+    {
+      "name": "fk_user_role__site_id",
+      "type": "foreign_key",
+      "definition": "FOREIGN KEY (site_id) REFERENCES onm.site(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "fk_user_role__user_id",
+      "type": "foreign_key",
+      "definition": "FOREIGN KEY (user_id) REFERENCES onm.app_user(id) ON DELETE CASCADE"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "ux_user_role",
+      "definition": "CREATE UNIQUE INDEX ux_user_role ON onm.user_role USING btree (user_id, role_key, COALESCE(site_id, '00000000-0000-0000-0000-000000000000'::uuid))"
+    }
+  ]
+}
