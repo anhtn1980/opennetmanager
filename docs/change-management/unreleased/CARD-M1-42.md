@@ -8,6 +8,10 @@
 - Feature modules under `web/src/features/<name>/` plug in pages, a top-bar item, an overlay and catalogues without editing the shell.
 - New runtime dependencies: `react-router` 7.18.7 and `i18next` 26.7.2 (both MIT).
 
+## Changed outside the card's owned paths (approved by the owner, relayed by the coordinating session)
+- `web/src/main.tsx` (CARD-M1-08) now mounts the shell, and nothing else.
+- `web/scripts/check-dist.mjs` (CARD-M1-08) is **weaker by one narrow allowance**, in scripts only: the string literal `"http://localhost"` with nothing else inside its quotes, and `https://reactrouter.com/en/main/routers/picking-a-router.` only as the end of React Router's "must be used within a data router" message. Both come from `react-router`; the rejected shapes are tested.
+
 ## Known limitations
-- `web/src/main.tsx` (owned by CARD-M1-08) still renders the placeholder, so the shell is not mounted in the built UI yet.
-- A build that mounts the shell fails `web/scripts/check-dist.mjs` on two `react-router` strings; the owner decides how to handle them.
+- The build check cannot tell React Router's bare `"http://localhost"` literal from the same literal in other code; the Content-Security-Policy is the runtime control.
+- A `react-router` upgrade that rewords either string fails the build and needs a new review.

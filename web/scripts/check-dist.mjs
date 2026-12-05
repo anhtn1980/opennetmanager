@@ -19,6 +19,25 @@ const namespaces = new Set([
 // Text that bundled libraries put into error messages, allowed in scripts only.
 const scriptMessagePrefixes = ['https://react.dev/errors/'];
 
+// Two strings of React Router, allowed in scripts only and only in the shape the
+// library has them; neither is fetched. Approved by the owner for CARD-M1-42. A
+// router that words them differently fails the build, to be looked at again.
+const quote = /["'`]/;
+const routerBase = 'http://localhost';
+const routerDocs = 'https://reactrouter.com/en/main/routers/picking-a-router.';
+const routerMessage = ' must be used within a data router.  See ';
+
+/** Whether the URL found at `at` in a script is one of those two strings. */
+function routerString(text, url, at) {
+  const before = text[at - 1] ?? '';
+  const after = text[at + url.length] ?? '';
+  // The whole string literal, nothing before or after it inside the quotes.
+  if (url === routerBase) return quote.test(before) && after === before;
+  // Only as the end of React Router's error message.
+  if (url === routerDocs) return quote.test(after) && text.slice(0, at).endsWith(routerMessage);
+  return false;
+}
+
 const markup = new Set(['.html', '.htm', '.xhtml', '.xht', '.svg', '.xml']);
 const scripts = new Set(['.js', '.mjs', '.cjs']);
 const styles = new Set(['.css']);
@@ -166,10 +185,11 @@ export function checkContent(name, content) {
   // In markup, URLs are searched in what the browser reads after decoding.
   const text = markup.has(ext) ? decodeReferences(content) : content;
   const problems = [];
-  for (const [url] of text.matchAll(absoluteUrl)) {
+  for (const { 0: url, index } of text.matchAll(absoluteUrl)) {
     const plain = url.replaceAll('\\/', '/');
     if (namespaces.has(plain)) continue;
     if (scripts.has(ext) && scriptMessagePrefixes.some((p) => plain.startsWith(p))) continue;
+    if (scripts.has(ext) && routerString(text, url, index)) continue;
     problems.push(`${name}: absolute URL ${plain}`);
   }
   for (const [url] of text.matchAll(protocolRelativeUrl)) {
