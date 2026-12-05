@@ -2,6 +2,7 @@ package schematest
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,17 @@ func table(name string, columns ...string) Table {
 		t.Columns = append(t.Columns, Column{Name: c, Type: "text"})
 	}
 	return t
+}
+
+// A DSN that cannot be parsed is refused without being quoted back.
+func TestOpenInvalidDSN(t *testing.T) {
+	pool, release, err := Open(context.Background(), "postgres://user:not-a-real-password@host:notaport/db")
+	if err == nil || pool != nil || release != nil {
+		t.Fatalf("pool = %v, error = %v", pool, err)
+	}
+	if strings.Contains(err.Error(), "not-a-real-password") {
+		t.Errorf("error quotes the DSN: %v", err)
+	}
 }
 
 // The committed files must parse, combine and be in the canonical format.
