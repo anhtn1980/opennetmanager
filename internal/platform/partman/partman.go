@@ -50,7 +50,8 @@ const (
 
 var (
 	// ErrNotExpired is returned for a drop of a partition still in retention.
-	ErrNotExpired = errors.New("partman: partition has not expired")
+	ErrNotExpired          = errors.New("partman: partition has not expired")
+	errRetentionNotReached = errors.New("partman: current policy retains partition")
 	// ErrNoParent is returned when a registered parent is not a partitioned
 	// table in schema onm.
 	ErrNoParent = errors.New("partman: no such partitioned table")
@@ -268,7 +269,7 @@ func (m *Manager) DropExpired(ctx context.Context, now time.Time) (DropResult, e
 				m.drops.WithLabelValues(p.name).Inc()
 				res.Dropped = append(res.Dropped, part)
 			case errors.Is(err, errGone): // dropped by another instance
-			case err == ErrNotExpired:
+			case errors.Is(err, errRetentionNotReached):
 				break oldestFirst
 			case errors.Is(err, errVetoed):
 				res.Deferred = append(res.Deferred, part)
@@ -312,7 +313,7 @@ func (m *Manager) drop(ctx context.Context, p parent, part Partition, now time.T
 			}
 			p.retention = r
 			if !p.expired(part, now) {
-				return ErrNotExpired
+				return errRetentionNotReached
 			}
 		}
 		if p.safe != nil {
