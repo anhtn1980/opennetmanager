@@ -1,0 +1,18 @@
+# Synthetic device (SPEC-003 section 3.16). The community and passphrases are
+# invented test values.
+fixture_version: 1
+id: router
+description: Router with two routed interfaces
+device: { vendor: "Example", model: "EX-2R", firmware: "1.0.0", sys_object_id: "1.3.6.1.4.1.32473.1.2" }
+address: 198.51.100.1
+endpoints:
+  snmp:
+    data: snmp/device.snmprec
+    v2c_communities: ["test-community"]
+    v3_users:
+      - { username: "test-user-router", security_level: auth_priv, auth_protocol: sha256,
+          auth_passphrase: "test-auth-pass", priv_protocol: aes128, priv_passphrase: "test-priv-pass" }
+# Golden observations are M2 work: this file is an empty placeholder.
+expected:
+  inventory.read: { file: expected/inventory.read.json }
+sanitization: { synthetic: true, derived_from: "hand-written" }
