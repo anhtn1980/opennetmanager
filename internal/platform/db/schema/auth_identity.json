@@ -1,0 +1,64 @@
+{
+  "table": "auth_identity",
+  "columns": [
+    {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "user_id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "provider",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "subject",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "last_login_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "auth_identity_pkey",
+      "type": "primary_key",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "fk_auth_identity__user_id",
+      "type": "foreign_key",
+      "definition": "FOREIGN KEY (user_id) REFERENCES onm.app_user(id) ON DELETE RESTRICT"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "auth_identity_pkey",
+      "definition": "CREATE UNIQUE INDEX auth_identity_pkey ON onm.auth_identity USING btree (id)"
+    },
+    {
+      "name": "ux_auth_identity__provider_subject",
+      "definition": "CREATE UNIQUE INDEX ux_auth_identity__provider_subject ON onm.auth_identity USING btree (provider, subject)"
+    }
+  ]
+}

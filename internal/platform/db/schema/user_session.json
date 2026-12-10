@@ -1,0 +1,94 @@
+{
+  "table": "user_session",
+  "columns": [
+    {
+      "name": "id_hash",
+      "type": "bytea",
+      "nullable": false
+    },
+    {
+      "name": "user_id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    },
+    {
+      "name": "last_seen_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+    },
+    {
+      "name": "expires_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+    },
+    {
+      "name": "client_ip",
+      "type": "inet",
+      "nullable": true
+    },
+    {
+      "name": "user_agent",
+      "type": "text",
+      "nullable": true
+    },
+    {
+      "name": "mfa_passed",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+    },
+    {
+      "name": "step_up_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "ck_user_session__id_hash",
+      "type": "check",
+      "definition": "CHECK ((octet_length(id_hash) = 32))"
+    },
+    {
+      "name": "ck_user_session__user_agent",
+      "type": "check",
+      "definition": "CHECK ((char_length(user_agent) <= 400))"
+    },
+    {
+      "name": "fk_user_session__user_id",
+      "type": "foreign_key",
+      "definition": "FOREIGN KEY (user_id) REFERENCES onm.app_user(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "user_session_pkey",
+      "type": "primary_key",
+      "definition": "PRIMARY KEY (id_hash)"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "ix_user_session__expires_at",
+      "definition": "CREATE INDEX ix_user_session__expires_at ON onm.user_session USING btree (expires_at)"
+    },
+    {
+      "name": "ix_user_session__user_id",
+      "definition": "CREATE INDEX ix_user_session__user_id ON onm.user_session USING btree (user_id)"
+    },
+    {
+      "name": "user_session_pkey",
+      "definition": "CREATE UNIQUE INDEX user_session_pkey ON onm.user_session USING btree (id_hash)"
+    }
+  ]
+}

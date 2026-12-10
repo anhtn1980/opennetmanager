@@ -1,0 +1,122 @@
+{
+  "table": "app_user",
+  "columns": [
+    {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "username",
+      "type": "public.citext",
+      "nullable": false
+    },
+    {
+      "name": "display_name",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "email",
+      "type": "public.citext",
+      "nullable": true
+    },
+    {
+      "name": "password_hash",
+      "type": "text",
+      "nullable": true
+    },
+    {
+      "name": "mfa_vault_entry_id",
+      "type": "uuid",
+      "nullable": true
+    },
+    {
+      "name": "status",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "locale",
+      "type": "text",
+      "nullable": false,
+      "default": "'en'::text"
+    },
+    {
+      "name": "failed_logins",
+      "type": "smallint",
+      "nullable": false,
+      "default": "0"
+    },
+    {
+      "name": "last_login_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "password_changed_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "deleted_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "app_user_pkey",
+      "type": "primary_key",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "ck_app_user__locale",
+      "type": "check",
+      "definition": "CHECK ((locale = ANY (ARRAY['en'::text, 'vi'::text])))"
+    },
+    {
+      "name": "ck_app_user__status",
+      "type": "check",
+      "definition": "CHECK ((status = ANY (ARRAY['active'::text, 'locked'::text, 'disabled'::text])))"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "app_user_pkey",
+      "definition": "CREATE UNIQUE INDEX app_user_pkey ON onm.app_user USING btree (id)"
+    },
+    {
+      "name": "ux_app_user__email",
+      "definition": "CREATE UNIQUE INDEX ux_app_user__email ON onm.app_user USING btree (email) WHERE ((deleted_at IS NULL) AND (email IS NOT NULL))"
+    },
+    {
+      "name": "ux_app_user__username",
+      "definition": "CREATE UNIQUE INDEX ux_app_user__username ON onm.app_user USING btree (username) WHERE (deleted_at IS NULL)"
+    }
+  ],
+  "amends": [
+    {
+      "table": "setting",
+      "constraints": [
+        {
+          "name": "fk_setting__updated_by",
+          "type": "foreign_key",
+          "definition": "FOREIGN KEY (updated_by) REFERENCES onm.app_user(id) ON DELETE RESTRICT"
+        }
+      ]
+    }
+  ]
+}

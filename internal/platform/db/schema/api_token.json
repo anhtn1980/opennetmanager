@@ -1,0 +1,107 @@
+{
+  "table": "api_token",
+  "columns": [
+    {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "user_id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "name",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "prefix",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "token_hash",
+      "type": "bytea",
+      "nullable": false
+    },
+    {
+      "name": "scopes",
+      "type": "text[]",
+      "nullable": false
+    },
+    {
+      "name": "expires_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "last_used_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "last_used_ip",
+      "type": "inet",
+      "nullable": true
+    },
+    {
+      "name": "revoked_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "api_token_pkey",
+      "type": "primary_key",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "ck_api_token__prefix",
+      "type": "check",
+      "definition": "CHECK ((char_length(prefix) = 8))"
+    },
+    {
+      "name": "ck_api_token__token_hash",
+      "type": "check",
+      "definition": "CHECK ((octet_length(token_hash) = 32))"
+    },
+    {
+      "name": "fk_api_token__user_id",
+      "type": "foreign_key",
+      "definition": "FOREIGN KEY (user_id) REFERENCES onm.app_user(id) ON DELETE RESTRICT"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "api_token_pkey",
+      "definition": "CREATE UNIQUE INDEX api_token_pkey ON onm.api_token USING btree (id)"
+    },
+    {
+      "name": "ux_api_token__prefix",
+      "definition": "CREATE UNIQUE INDEX ux_api_token__prefix ON onm.api_token USING btree (prefix)"
+    },
+    {
+      "name": "ux_api_token__token_hash",
+      "definition": "CREATE UNIQUE INDEX ux_api_token__token_hash ON onm.api_token USING btree (token_hash)"
+    },
+    {
+      "name": "ux_api_token__user_name",
+      "definition": "CREATE UNIQUE INDEX ux_api_token__user_name ON onm.api_token USING btree (user_id, name) WHERE (revoked_at IS NULL)"
+    }
+  ]
+}
