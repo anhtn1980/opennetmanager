@@ -92,6 +92,65 @@ describe('checkContent', () => {
   });
 });
 
+describe('the two React Router strings', () => {
+  const docs = 'https://reactrouter.com/en/main/routers/picking-a-router.';
+  const message = ` must be used within a data router.  See ${docs}`;
+  // Built from its code, so that the escapes below reach the checker as written.
+  const backslash = String.fromCharCode(92);
+
+  it.each([
+    ['assets/a.js', 'let s="http://localhost";new URL(c,s)'],
+    ['assets/a.js', "var u=new URL('http://localhost')"],
+    ['assets/a.mjs', 'var u=new URL(`http://localhost`)'],
+    ['assets/a.js', `function f(i){return\`\${i}${message}\`}`],
+    ['assets/a.js', `x="useX${message}"`],
+  ])('are accepted: %s containing %s', (name, content) => {
+    expect(checkContent(name, content)).toEqual([]);
+  });
+
+  it.each([
+    // Escapes in a script that make the browser read another host.
+    `"http://localhost${backslash}u0040evil.example/x"`,
+    `"http://localhost${backslash}x40evil.example/x"`,
+    `"http://localhost${backslash}u002eevil.example/x"`,
+    // The documentation address used as an address.
+    `new Image().src="${docs}"`,
+    // Anything more than the bare base.
+    '"http://localhost:3000"',
+    '"http://localhost/x"',
+    '"http://localhost@evil.example"',
+    '"http://localhost?x=1"',
+    '"http://localhost#x"',
+    '"http://localhost.evil.example"',
+    '"x http://localhost"',
+    '"http://localhost x"',
+    '"http://localhost\'',
+    'u=http://localhost;',
+    `"http:${backslash}/${backslash}/localhost"`,
+    // The message with its address extended, cut off or reworded.
+    `\`x${message}evil\``,
+    `\`x${message}?q\``,
+    `\`x${message} more\``,
+    `\`x${message}${backslash}u0040evil.example\``,
+    `\`x must be used within a data router. See ${docs}\``,
+    `\`See ${docs}\``,
+    `x=1// y${message}`,
+  ])('rejects a script containing %s', (content) => {
+    expect(checkContent('assets/a.js', content).join('\n')).toMatch(/absolute URL/);
+  });
+
+  it.each([
+    ['index.html', '<a href="http://localhost">x</a>'],
+    ['index.html', `<p title="x${message}">x</p>`],
+    ['assets/icon.svg', '<svg xmlns="http://www.w3.org/2000/svg"><a href="http://localhost"/></svg>'],
+    ['assets/a.css', 'a{background:url("http://localhost")}'],
+    ['assets/a.css', `a::after{content:"x${message}"}`],
+    ['assets/data.json', '{"u":"http://localhost"}'],
+  ])('rejects them outside scripts: %s containing %s', (name, content) => {
+    expect(checkContent(name, content).join('\n')).toMatch(/absolute URL/);
+  });
+});
+
 describe('checkBuild', () => {
   it('walks sub-directories', () => {
     const dir = dist({ 'index.html': goodHtml, 'assets/a.js': 'eval(x)' });
