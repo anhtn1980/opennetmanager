@@ -27,6 +27,13 @@ type Retention struct {
 	Days   int
 }
 
+// Partition names encode four-digit years. No managed partition needs a
+// retention longer than that calendar range in either unit.
+const (
+	maxRetentionMonths = 10_000 * 12
+	maxRetentionDays   = 10_000 * 366
+)
+
 // cutoff returns the instant before which data is older than r. Months are
 // subtracted first and stop at the end of a shorter month (31 March less one
 // month is the last day of February, not early March), so that calendar

@@ -91,7 +91,7 @@ func (p parent) expected(now time.Time) []Partition {
 }
 
 func (p parent) expired(part Partition, now time.Time) bool {
-	return p.retention != Retention{} && !part.To.After(p.retention.cutoff(now))
+	return p.retention != Retention{} && !part.To.After(now) && !part.To.After(p.retention.cutoff(now))
 }
 
 // Manager maintains the partitions of the registered parents.
@@ -131,8 +131,11 @@ func (m *Manager) Register(name string, s Strategy, ahead int, r Retention, safe
 	if !identRE.MatchString(name) || len(name)+len("_p")+len(s.layout()) > maxName {
 		return fmt.Errorf("partman: invalid table name %q", name)
 	}
-	if ahead < 0 || ahead > maxAhead || r.Months < 0 || r.Days < 0 {
-		return fmt.Errorf("partman: %q: ahead or retention out of range", name)
+	if ahead < 0 || ahead > maxAhead {
+		return fmt.Errorf("partman: %q: ahead out of range", name)
+	}
+	if r.Months < 0 || r.Months > maxRetentionMonths || r.Days < 0 || r.Days > maxRetentionDays {
+		return fmt.Errorf("partman: %q: retention out of range", name)
 	}
 	if ahead == 0 {
 		ahead = DefaultMonthlyAhead
