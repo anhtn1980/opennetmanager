@@ -3,6 +3,7 @@ package partman
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -178,6 +179,8 @@ func TestRegister(t *testing.T) {
 		"strategy":    m.Register("a", Strategy(0), 0, Retention{}, nil),
 		"ahead":       m.Register("b", Daily, -1, Retention{}, nil),
 		"retention":   m.Register("c", Daily, 0, Retention{Days: -1}, nil),
+		"huge months": m.Register("months", Monthly, 0, Retention{Months: math.MaxInt}, nil),
+		"huge days":   m.Register("days", Daily, 0, Retention{Days: math.MaxInt}, nil),
 		"qualified":   m.Register("onm.d", Daily, 0, Retention{}, nil),
 		"injection":   m.Register(`e"; DROP TABLE x; --`, Daily, 0, Retention{}, nil),
 		"upper case":  m.Register("Audit", Daily, 0, Retention{}, nil),
@@ -200,6 +203,12 @@ func TestDropRefusesUnexpired(t *testing.T) {
 		// The refusal comes before any connection is made.
 		if err := m.drop(context.Background(), p, p.strategy.partition("x", now, offset), now); !errors.Is(err, ErrNotExpired) {
 			t.Errorf("offset %d: %v", offset, err)
+		}
+	}
+	p.retention = Retention{Months: math.MaxInt}
+	for _, offset := range []int{0, 1} {
+		if err := m.drop(context.Background(), p, p.strategy.partition("x", now, offset), now); !errors.Is(err, ErrNotExpired) {
+			t.Errorf("overflow, offset %d: %v", offset, err)
 		}
 	}
 }
