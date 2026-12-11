@@ -62,3 +62,14 @@ database:
     - internal/platform/**
     - internal/audit
     - internal/history
+
+# Exact file/import pairs for R1 and R5. The composition root builds database
+# pools and binds the transactional audit adapter and common HTTP middleware.
+# App mounts, domain services and handler files still use the normal rules.
+composition:
+  internal/app/app.go:
+    - internal/api/httpx
+    - github.com/jackc/pgx/v5/pgxpool
+  internal/app/deps.go:
+    - github.com/jackc/pgx/v5
+    - github.com/jackc/pgx/v5/pgxpool
