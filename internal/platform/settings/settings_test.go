@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // offline returns a service without a database whose cache says that the table
@@ -269,5 +270,21 @@ func TestDeploymentDefaults(t *testing.T) {
 	WithDeploymentDefaults(4, 8, true)(other)
 	if err := other.applyDeploymentDefaults(); !errors.Is(err, ErrInvalidValue) {
 		t.Fatalf("invalid deployment defaults returned %v", err)
+	}
+}
+
+func TestDeploymentDefaultsReadError(t *testing.T) {
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, "postgres://test@localhost/test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.Close()
+	s := newService(pool, nil, WithDeploymentDefaults(45, 8, true))
+	if err := s.applyDeploymentDefaults(); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := Value[bool](ctx, s, TelemetryUpdateCheck); err == nil || value {
+		t.Fatalf("database read failure = %t, %v; want false and an error", value, err)
 	}
 }
