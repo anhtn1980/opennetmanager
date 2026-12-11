@@ -1,0 +1,134 @@
+{
+  "table": "audit_record",
+  "partition_by": "RANGE (occurred_at)",
+  "columns": [
+    {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "occurred_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+    },
+    {
+      "name": "actor_type",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "actor_id",
+      "type": "uuid",
+      "nullable": true
+    },
+    {
+      "name": "actor_name",
+      "type": "text",
+      "nullable": true
+    },
+    {
+      "name": "action",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "target_type",
+      "type": "text",
+      "nullable": true
+    },
+    {
+      "name": "target_id",
+      "type": "uuid",
+      "nullable": true
+    },
+    {
+      "name": "site_id",
+      "type": "uuid",
+      "nullable": true
+    },
+    {
+      "name": "outcome",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "correlation_id",
+      "type": "text",
+      "nullable": true
+    },
+    {
+      "name": "client_ip",
+      "type": "inet",
+      "nullable": true
+    },
+    {
+      "name": "details",
+      "type": "jsonb",
+      "nullable": false
+    },
+    {
+      "name": "seq",
+      "type": "bigint",
+      "nullable": false
+    },
+    {
+      "name": "prev_hash",
+      "type": "bytea",
+      "nullable": true
+    },
+    {
+      "name": "hash",
+      "type": "bytea",
+      "nullable": false
+    }
+  ],
+  "constraints": [
+    {
+      "name": "audit_record_pkey",
+      "type": "primary_key",
+      "definition": "PRIMARY KEY (id, occurred_at)"
+    },
+    {
+      "name": "ck_audit_record__actor_type",
+      "type": "check",
+      "definition": "CHECK ((actor_type = ANY (ARRAY['user'::text, 'api_token'::text, 'system'::text, 'collector'::text, 'plugin'::text])))"
+    },
+    {
+      "name": "ck_audit_record__outcome",
+      "type": "check",
+      "definition": "CHECK ((outcome = ANY (ARRAY['success'::text, 'denied'::text, 'error'::text])))"
+    },
+    {
+      "name": "ck_audit_record__prev_hash",
+      "type": "check",
+      "definition": "CHECK (((prev_hash IS NOT NULL) OR (action = 'audit.genesis'::text)))"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "audit_record_pkey",
+      "definition": "CREATE UNIQUE INDEX audit_record_pkey ON ONLY onm.audit_record USING btree (id, occurred_at)"
+    },
+    {
+      "name": "ix_audit_record__action",
+      "definition": "CREATE INDEX ix_audit_record__action ON ONLY onm.audit_record USING btree (action, occurred_at DESC)"
+    },
+    {
+      "name": "ix_audit_record__actor",
+      "definition": "CREATE INDEX ix_audit_record__actor ON ONLY onm.audit_record USING btree (actor_id, occurred_at DESC)"
+    },
+    {
+      "name": "ix_audit_record__occurred_at",
+      "definition": "CREATE INDEX ix_audit_record__occurred_at ON ONLY onm.audit_record USING brin (occurred_at)"
+    },
+    {
+      "name": "ix_audit_record__target",
+      "definition": "CREATE INDEX ix_audit_record__target ON ONLY onm.audit_record USING btree (target_type, target_id, occurred_at DESC)"
+    },
+    {
+      "name": "ux_audit_record__seq",
+      "definition": "CREATE UNIQUE INDEX ux_audit_record__seq ON ONLY onm.audit_record USING btree (seq, occurred_at)"
+    }
+  ]
+}
