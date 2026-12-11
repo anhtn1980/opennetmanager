@@ -14,10 +14,11 @@ import (
 
 // Rules is the content of rules.yaml.
 type Rules struct {
-	Modules  []Module `yaml:"modules"`
-	Shared   []string `yaml:"shared"`
-	Delivery []string `yaml:"delivery"`
-	Database struct {
+	Modules     []Module            `yaml:"modules"`
+	Shared      []string            `yaml:"shared"`
+	Delivery    []string            `yaml:"delivery"`
+	Composition map[string][]string `yaml:"composition"`
+	Database    struct {
 		Imports []string `yaml:"imports"`
 		Allow   []string `yaml:"allow"`
 	} `yaml:"database"`
@@ -139,14 +140,15 @@ func (v Violation) String() string {
 // check applies the rules to one import. dir is the module-relative directory of
 // the importing package and imp the import path; local is the imported
 // package's module-relative directory, or "" for imports from other modules.
-func (r *Rules) check(dir, imp, local string) []Violation {
+func (r *Rules) check(dir, file, imp, local string) []Violation {
 	var found []Violation
 	add := func(rule, format string, args ...any) {
 		found = append(found, Violation{Rule: rule, Import: imp, Advice: fmt.Sprintf(format, args...)})
 	}
 	from := moduleOf(dir)
+	permittedWiring := r.Composition[file]
 
-	if to := moduleOf(local); to != "" && to != from && local != "internal/"+to && !matchAny(r.Shared, local) {
+	if to := moduleOf(local); to != "" && to != from && local != "internal/"+to && !matchAny(r.Shared, local) && !slices.Contains(permittedWiring, local) {
 		add("R1", "a non-root package of module %q; import the module root internal/%s instead (or a shared package: %s)",
 			to, to, strings.Join(r.Shared, ", "))
 	}
@@ -168,7 +170,7 @@ func (r *Rules) check(dir, imp, local string) []Violation {
 			from, strings.Join(r.Delivery, ", "))
 	}
 
-	if matchAny(r.Database.Imports, imp) && !matchAny(r.Database.Allow, dir) {
+	if matchAny(r.Database.Imports, imp) && !matchAny(r.Database.Allow, dir) && !slices.Contains(permittedWiring, imp) {
 		add("R5", "database drivers are allowed only in %s; call the root service of the module that owns the table instead",
 			strings.Join(r.Database.Allow, ", "))
 	}
