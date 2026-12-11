@@ -13,7 +13,9 @@ import (
 	"github.com/anhtn1980/opennetmanager/internal/app"
 )
 
-func pass(next http.Handler) http.Handler { return next }
+func pass(app.Deps) (app.Middleware, error) {
+	return func(next http.Handler) http.Handler { return next }, nil
+}
 
 func TestNewRefusesMissingAuthorization(t *testing.T) {
 	r := new(app.Registry)

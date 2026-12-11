@@ -4,7 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"net/http"
+
 	"testing"
 	"time"
 
@@ -12,7 +12,7 @@ import (
 	"github.com/anhtn1980/opennetmanager/internal/platform/config"
 )
 
-func Registry(authenticate, authorize func(http.Handler) http.Handler) *app.Registry {
+func Registry(authenticate, authorize app.MiddlewareFactory) *app.Registry {
 	r := new(app.Registry)
 	r.RegisterMiddleware(app.Authenticate, "test-authentication", authenticate)
 	r.RegisterMiddleware(app.Authorize, "test-authorization", authorize)

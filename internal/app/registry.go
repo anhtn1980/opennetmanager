@@ -20,10 +20,16 @@ const (
 	Audit        Order = 700
 )
 
+// Middleware wraps one stage of the application request chain.
+type Middleware func(http.Handler) http.Handler
+
+// MiddlewareFactory builds a stage from this application's dependencies.
+type MiddlewareFactory func(Deps) (Middleware, error)
+
 type middleware struct {
 	order Order
 	name  string
-	wrap  func(http.Handler) http.Handler
+	build MiddlewareFactory
 }
 
 type startupCheck func(context.Context, StartupDeps) error
@@ -51,12 +57,12 @@ type Registry struct {
 
 var defaults Registry
 
-func RegisterMiddleware(order Order, name string, wrap func(http.Handler) http.Handler) {
-	defaults.RegisterMiddleware(order, name, wrap)
+func RegisterMiddleware(order Order, name string, build MiddlewareFactory) {
+	defaults.RegisterMiddleware(order, name, build)
 }
 
-func (r *Registry) RegisterMiddleware(order Order, name string, wrap func(http.Handler) http.Handler) {
-	if name == "" || wrap == nil || order < Authenticate || order > Audit || order == CSRF || order == Validate {
+func (r *Registry) RegisterMiddleware(order Order, name string, build MiddlewareFactory) {
+	if name == "" || build == nil || order < Authenticate || order > Audit || order == CSRF || order == Validate {
 		panic(fmt.Sprintf("app: invalid middleware registration %q", name))
 	}
 	for _, m := range r.middleware {
@@ -64,7 +70,7 @@ func (r *Registry) RegisterMiddleware(order Order, name string, wrap func(http.H
 			panic(fmt.Sprintf("app: duplicate middleware registration %q", name))
 		}
 	}
-	r.middleware = append(r.middleware, middleware{order, name, wrap})
+	r.middleware = append(r.middleware, middleware{order, name, build})
 }
 
 func RegisterHandlers(group string, mount func(Mux, Deps)) {
@@ -113,7 +119,7 @@ func (r *Registry) checkSecurity() error {
 	return nil
 }
 
-func (r *Registry) chain(next http.Handler, builtin ...middleware) http.Handler {
+func (r *Registry) chain(d Deps, next http.Handler, builtin ...middleware) (http.Handler, error) {
 	all := append(slices.Clone(r.middleware), builtin...)
 	slices.SortFunc(all, func(a, b middleware) int {
 		if a.order != b.order {
@@ -122,7 +128,21 @@ func (r *Registry) chain(next http.Handler, builtin ...middleware) http.Handler 
 		return strings.Compare(a.name, b.name)
 	})
 	for i := len(all) - 1; i >= 0; i-- {
-		next = all[i].wrap(next)
+		wrap, err := all[i].build(d)
+		if err != nil {
+			return nil, fmt.Errorf("build middleware %s: %w", all[i].name, err)
+		}
+		if wrap == nil {
+			return nil, fmt.Errorf("middleware %s returned a nil wrapper", all[i].name)
+		}
+		next = wrap(next)
+		if next == nil {
+			return nil, fmt.Errorf("middleware %s returned a nil handler", all[i].name)
+		}
 	}
-	return next
+	return next, nil
+}
+
+func fixedMiddleware(wrap Middleware) MiddlewareFactory {
+	return func(Deps) (Middleware, error) { return wrap, nil }
 }

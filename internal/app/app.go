@@ -57,6 +57,18 @@ type Operation struct {
 }
 
 type operationKey struct{}
+type bearerKey struct{}
+
+// WithBearerAuthentication marks the credentials actually used. Authn must
+// only call this after authenticating a bearer token, with no cookie fallback.
+func WithBearerAuthentication(ctx context.Context) context.Context {
+	return context.WithValue(ctx, bearerKey{}, true)
+}
+
+func cookieAuthenticated(r *http.Request) bool {
+	bearer, _ := r.Context().Value(bearerKey{}).(bool)
+	return !bearer && httpx.HasSessionCookie(r)
+}
 
 func RequestOperation(r *http.Request) (Operation, bool) {
 	op, ok := r.Context().Value(operationKey{}).(Operation)
@@ -464,11 +476,14 @@ func buildAPI(d Deps, registry *Registry, problems *httpx.Problems, ready func(c
 		}
 		stubs.ServeHTTP(w, r)
 	})
-	chain := registry.chain(dispatch,
-		middleware{CSRF, "csrf", problems.CSRF(httpx.CSRFOptions{})},
-		middleware{Validate, "openapi", validator.Middleware},
-		middleware{ETag, "if-match", validator.RequireIfMatch},
+	chain, err := registry.chain(d, dispatch,
+		middleware{CSRF, "csrf", fixedMiddleware(problems.CSRF(httpx.CSRFOptions{CookieAuthenticated: cookieAuthenticated}))},
+		middleware{Validate, "openapi", fixedMiddleware(validator.Middleware)},
+		middleware{ETag, "if-match", fixedMiddleware(validator.RequireIfMatch)},
 	)
+	if err != nil {
+		return routes, err
+	}
 	routes.handler = d.Metrics.HTTP().Middleware(routes.template)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		op, ok := routes.ops[routes.route(r)]
 		if !ok {
