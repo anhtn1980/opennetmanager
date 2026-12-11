@@ -34,6 +34,9 @@ type ValidatorOptions struct {
 	// MaxBodyBytes bounds what is read for validation; 0 means
 	// DefaultMaxBodyBytes. A smaller limit set earlier in the chain applies.
 	MaxBodyBytes int64
+	// DeferIfMatch moves the missing-header check to RequireIfMatch so that
+	// application wiring can run idempotency replay before preconditions.
+	DeferIfMatch bool
 }
 
 // Validator validates requests against the embedded OpenAPI document.
@@ -242,10 +245,26 @@ func (v *Validator) validateRequest(w http.ResponseWriter, r *http.Request, op *
 			return nil, prob
 		}
 	}
-	if op.ifMatch && r.Header.Get(headerIfMatch) == "" {
+	if !v.opts.DeferIfMatch && missingIfMatch(r, op) {
 		return nil, &Problem{Code: CodePreconditionRequired}
 	}
 	return input, nil
+}
+
+// RequireIfMatch enforces the presence check for a request already validated
+// by Middleware. Resource handlers still compare the supplied tag to state.
+func (v *Validator) RequireIfMatch(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if missingIfMatch(r, operationFrom(r.Context())) {
+			v.problems.Write(w, r, &Problem{Code: CodePreconditionRequired})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func missingIfMatch(r *http.Request, op *operation) bool {
+	return op != nil && op.ifMatch && r.Header.Get(headerIfMatch) == ""
 }
 
 func setBody(r *http.Request, body []byte) {
