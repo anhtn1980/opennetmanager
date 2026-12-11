@@ -50,7 +50,8 @@ const (
 
 var (
 	// ErrNotExpired is returned for a drop of a partition still in retention.
-	ErrNotExpired = errors.New("partman: partition has not expired")
+	ErrNotExpired          = errors.New("partman: partition has not expired")
+	errRetentionNotReached = errors.New("partman: current policy retains partition")
 	// ErrNoParent is returned when a registered parent is not a partitioned
 	// table in schema onm.
 	ErrNoParent = errors.New("partman: no such partitioned table")
@@ -72,11 +73,18 @@ var (
 // roll back tx. Anything to be kept after a veto belongs outside tx.
 type SafeToDrop func(ctx context.Context, tx pgx.Tx, p Partition) (bool, error)
 
+// RetentionSource reads the current retention in the transaction that may
+// drop a partition. An error keeps the partition and stops work on its parent.
+// The source must bypass process caches and synchronize with concurrent policy
+// writers if policy updates must take effect before the drop commits.
+type RetentionSource func(ctx context.Context, tx pgx.Tx) (Retention, error)
+
 type parent struct {
 	name      string
 	strategy  Strategy
 	ahead     int
 	retention Retention
+	source    RetentionSource
 	safe      SafeToDrop
 }
 
@@ -125,6 +133,19 @@ func New(maint *pgxpool.Pool, reg *metrics.Registry) (*Manager, error) {
 // kept ready after the current one; 0 means the default (3 days or 2 months).
 // The zero retention keeps every partition. safe may be nil.
 func (m *Manager) Register(name string, s Strategy, ahead int, r Retention, safe SafeToDrop) error {
+	return m.register(name, s, ahead, r, nil, safe)
+}
+
+// RegisterWithRetentionSource registers a parent whose retention is read
+// afresh for each candidate, under the partition manager lock.
+func (m *Manager) RegisterWithRetentionSource(name string, s Strategy, ahead int, source RetentionSource, safe SafeToDrop) error {
+	if source == nil {
+		return fmt.Errorf("partman: %q: retention source is required", name)
+	}
+	return m.register(name, s, ahead, Retention{}, source, safe)
+}
+
+func (m *Manager) register(name string, s Strategy, ahead int, r Retention, source RetentionSource, safe SafeToDrop) error {
 	if s != Daily && s != Monthly {
 		return fmt.Errorf("partman: %q: unknown strategy %d", name, s)
 	}
@@ -134,7 +155,7 @@ func (m *Manager) Register(name string, s Strategy, ahead int, r Retention, safe
 	if ahead < 0 || ahead > maxAhead {
 		return fmt.Errorf("partman: %q: ahead out of range", name)
 	}
-	if r.Months < 0 || r.Months > maxRetentionMonths || r.Days < 0 || r.Days > maxRetentionDays {
+	if !r.valid() {
 		return fmt.Errorf("partman: %q: retention out of range", name)
 	}
 	if ahead == 0 {
@@ -148,7 +169,7 @@ func (m *Manager) Register(name string, s Strategy, ahead int, r Retention, safe
 	if slices.ContainsFunc(m.parents, func(p parent) bool { return p.name == name }) {
 		return fmt.Errorf("partman: %q is already registered", name)
 	}
-	m.parents = append(m.parents, parent{name: name, strategy: s, ahead: ahead, retention: r, safe: safe})
+	m.parents = append(m.parents, parent{name: name, strategy: s, ahead: ahead, retention: r, source: source, safe: safe})
 	m.drops.WithLabelValues(name)
 	return nil
 }
@@ -235,7 +256,8 @@ func (m *Manager) DropExpired(ctx context.Context, now time.Time) (DropResult, e
 		}
 		var expired []Partition
 		for name := range have {
-			if part, ok := p.strategy.parse(p.name, name); ok && p.expired(part, now) {
+			if part, ok := p.strategy.parse(p.name, name); ok &&
+				(p.expired(part, now) || (p.source != nil && !part.To.After(now))) {
 				expired = append(expired, part)
 			}
 		}
@@ -247,6 +269,8 @@ func (m *Manager) DropExpired(ctx context.Context, now time.Time) (DropResult, e
 				m.drops.WithLabelValues(p.name).Inc()
 				res.Dropped = append(res.Dropped, part)
 			case errors.Is(err, errGone): // dropped by another instance
+			case errors.Is(err, errRetentionNotReached):
+				break oldestFirst
 			case errors.Is(err, errVetoed):
 				res.Deferred = append(res.Deferred, part)
 				break oldestFirst
@@ -265,7 +289,7 @@ func (m *Manager) DropExpired(ctx context.Context, now time.Time) (DropResult, e
 // drop is the only place that drops a table. It checks everything again under
 // the lock.
 func (m *Manager) drop(ctx context.Context, p parent, part Partition, now time.Time) error {
-	if !p.expired(part, now) {
+	if part.To.After(now) || (p.source == nil && !p.expired(part, now)) {
 		return ErrNotExpired
 	}
 	return m.exclusive(ctx, func(tx pgx.Tx) error {
@@ -278,6 +302,19 @@ func (m *Manager) drop(ctx context.Context, p parent, part Partition, now time.T
 			return errGone
 		case bound != part.bound():
 			return fmt.Errorf("%w: %s", ErrBounds, bound)
+		}
+		if p.source != nil {
+			r, err := p.source(ctx, tx)
+			if err != nil {
+				return fmt.Errorf("read retention: %w", err)
+			}
+			if !r.valid() {
+				return errors.New("retention out of range")
+			}
+			p.retention = r
+			if !p.expired(part, now) {
+				return errRetentionNotReached
+			}
 		}
 		if p.safe != nil {
 			ok, err := p.safe(ctx, tx, part)

@@ -272,6 +272,43 @@ func TestDropExpired(t *testing.T) {
 	}
 }
 
+func TestDropExpiredReadsCurrentRetention(t *testing.T) {
+	d := testdb.New(t)
+	ctx := testContext(t)
+	newParent(t, d, "t_day")
+	m := newManager(t, d.Maint)
+	old := utc(2027, 2, 26, 0)
+	now := utc(2027, 3, 3, 12)
+	failed := errors.New("retention unavailable")
+	var reads int
+	if err := m.RegisterWithRetentionSource("t_day", Daily, 0, func(context.Context, pgx.Tx) (Retention, error) {
+		reads++
+		switch reads {
+		case 1:
+			return Retention{}, failed
+		case 2:
+			return Retention{Days: 2}, nil
+		default:
+			return Retention{Days: 30}, nil
+		}
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	ensure(t, m, old)
+	ensure(t, m, now)
+
+	if res, err := m.DropExpired(ctx, now); !errors.Is(err, failed) || len(res.Dropped) != 0 {
+		t.Fatalf("unavailable policy: dropped %v, err %v", names(res.Dropped), err)
+	}
+	res, err := m.DropExpired(ctx, now)
+	if err != nil || !slices.Equal(names(res.Dropped), []string{"t_day_p20270226"}) || reads != 3 {
+		t.Fatalf("changed policy: dropped %v, reads %d, err %v", names(res.Dropped), reads, err)
+	}
+	if !slices.Contains(partitions(t, d, "t_day"), "t_day_p20270227") {
+		t.Fatal("partition inside extended retention was dropped")
+	}
+}
+
 func TestSafeToDrop(t *testing.T) {
 	d := testdb.New(t)
 	ctx := testContext(t)

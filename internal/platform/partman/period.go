@@ -34,6 +34,10 @@ const (
 	maxRetentionDays   = 10_000 * 366
 )
 
+func (r Retention) valid() bool {
+	return r.Months >= 0 && r.Months <= maxRetentionMonths && r.Days >= 0 && r.Days <= maxRetentionDays
+}
+
 // cutoff returns the instant before which data is older than r. Months are
 // subtracted first and stop at the end of a shorter month (31 March less one
 // month is the last day of February, not early March), so that calendar
