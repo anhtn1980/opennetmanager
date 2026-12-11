@@ -232,3 +232,42 @@ func TestNewRequiresPoolAndSink(t *testing.T) {
 		t.Error("New without pool and sink succeeded")
 	}
 }
+
+func TestDeploymentDefaults(t *testing.T) {
+	ctx := context.Background()
+	s := offline()
+	original := s.registry
+	WithDeploymentDefaults(45, 8, true)(s)
+	if err := s.applyDeploymentDefaults(); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		AuthSessionIdleMinutes:   "45",
+		AuthSessionAbsoluteHours: "8",
+		TelemetryUpdateCheck:     "true",
+	}
+	for name, value := range want {
+		e, err := s.Get(ctx, name)
+		if err != nil || string(e.Value) != value || string(e.Default) != value || e.UpdatedAt != nil || e.UpdatedBy != nil {
+			t.Fatalf("%s = %+v, %v; want fallback %s", name, e, err, value)
+		}
+	}
+	s.cache[TelemetryUpdateCheck] = &row{value: []byte("false")}
+	value, err := Value[bool](ctx, s, TelemetryUpdateCheck)
+	if err != nil || value {
+		t.Fatalf("stored false = %t, %v", value, err)
+	}
+	s.cache[TelemetryUpdateCheck] = &row{value: []byte("123")}
+	if _, err := Value[bool](ctx, s, TelemetryUpdateCheck); !errors.Is(err, ErrInvalidValue) {
+		t.Fatalf("invalid stored value returned %v", err)
+	}
+	other := newService(nil, nil, WithRegistry(original))
+	other.cache[AuthSessionIdleMinutes] = nil
+	if value, err := Value[int](ctx, other, AuthSessionIdleMinutes); err != nil || value != 30 {
+		t.Fatalf("shared registry idle minutes = %d, %v; want 30", value, err)
+	}
+	WithDeploymentDefaults(4, 8, true)(other)
+	if err := other.applyDeploymentDefaults(); !errors.Is(err, ErrInvalidValue) {
+		t.Fatalf("invalid deployment defaults returned %v", err)
+	}
+}
