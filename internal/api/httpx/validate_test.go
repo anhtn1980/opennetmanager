@@ -288,3 +288,45 @@ func TestResponseValidation(t *testing.T) {
 		t.Errorf("status %d", w.Code)
 	}
 }
+
+func TestDeferIfMatch(t *testing.T) {
+	p, _ := newProblems(t)
+	v := newValidator(t, p, ValidatorOptions{DeferIfMatch: true})
+	for _, replay := range []bool{true, false} {
+		lookup := false
+		next := v.RequireIfMatch(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			t.Error("handler reached without precondition")
+		}))
+		chain := v.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			lookup = true
+			if replay {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			next.ServeHTTP(w, r)
+		}))
+		request := call{method: "PATCH", target: "/api/v1/auth/me", contentType: mergeType, body: `{"email":null}`}
+		w := httptest.NewRecorder()
+		chain.ServeHTTP(w, request.request())
+		want := http.StatusPreconditionRequired
+		if replay {
+			want = http.StatusNoContent
+		}
+		if !lookup || w.Code != want {
+			t.Fatalf("replay=%t: lookup=%t, status=%d, want %d", replay, lookup, w.Code, want)
+		}
+	}
+}
+
+func TestRequireIfMatchFailsClosedWithoutValidation(t *testing.T) {
+	p, _ := newProblems(t)
+	v := newValidator(t, p, ValidatorOptions{DeferIfMatch: true})
+	next := v.RequireIfMatch(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("handler reached without validated operation")
+	}))
+	w := httptest.NewRecorder()
+	next.ServeHTTP(w, httptest.NewRequest(http.MethodPatch, "/api/v1/auth/me", nil))
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status %d, want internal server error", w.Code)
+	}
+}
