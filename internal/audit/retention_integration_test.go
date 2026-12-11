@@ -4,6 +4,7 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -15,18 +16,14 @@ import (
 )
 
 func TestRetentionAnchorsOnlyChainPrefix(t *testing.T) {
-	for _, interleaved := range []bool{false, true} {
-		name := "prefix"
-		if interleaved {
-			name = "interleaved"
-		}
+	for _, name := range []string{"prefix", "interleaved", "tampered"} {
 		t.Run(name, func(t *testing.T) {
-			testRetention(t, interleaved)
+			testRetention(t, name)
 		})
 	}
 }
 
-func testRetention(t *testing.T, interleaved bool) {
+func testRetention(t *testing.T, mode string) {
 	t.Helper()
 	d := testdb.New(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -61,7 +58,7 @@ func testRetention(t *testing.T, interleaved bool) {
 		}
 		event.Action = "test.event"
 		prev, err = appendRecord(ctx, tx, now, prev, event)
-		if err != nil || !interleaved {
+		if err != nil || mode != "interleaved" {
 			return err
 		}
 		_, err = appendRecord(ctx, tx, old, prev, event)
@@ -69,11 +66,26 @@ func testRetention(t *testing.T, interleaved bool) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if mode == "tampered" {
+		if _, err := d.Maint.Exec(ctx, `UPDATE onm.audit_record SET details = '{"changed":true}'
+			WHERE action = 'audit.genesis'`); err != nil {
+			t.Fatal(err)
+		}
+	}
 	result, err := manager.DropExpired(ctx, now)
+	if mode == "tampered" {
+		if !errors.Is(err, ErrBrokenChain) || len(result.Dropped) != 0 {
+			t.Fatalf("tampered partition must be retained: %+v, err %v", result, err)
+		}
+		if err := verify(ctx, d.App); !errors.Is(err, ErrBrokenChain) {
+			t.Fatalf("original evidence must remain: %v", err)
+		}
+		return
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if interleaved {
+	if mode == "interleaved" {
 		if len(result.Dropped) != 0 || len(result.Deferred) != 1 {
 			t.Fatalf("interleaved partition should be retained: %+v", result)
 		}

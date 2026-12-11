@@ -7,7 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anhtn1980/opennetmanager/internal/audit"
 	"github.com/anhtn1980/opennetmanager/internal/platform/db/testdb"
+	"github.com/anhtn1980/opennetmanager/internal/platform/metrics"
+	"github.com/anhtn1980/opennetmanager/internal/platform/partman"
 )
 
 func TestAuditMigrationPrivileges(t *testing.T) {
@@ -52,5 +55,31 @@ func TestAuditMigrationPrivileges(t *testing.T) {
 	}
 	if !sequenceAllowed {
 		t.Error("onm_maint cannot allocate a sequence value for a retention anchor")
+	}
+
+	registry, err := metrics.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := partman.New(d.Maint, registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := audit.RegisterPartitions(manager); err != nil {
+		t.Fatal(err)
+	}
+	partitions, err := manager.EnsurePartitions(ctx, time.Now())
+	if err != nil || len(partitions) == 0 {
+		t.Fatalf("create audit partitions: %v, %v", partitions, err)
+	}
+	for _, privilege := range []string{"UPDATE", "DELETE", "TRUNCATE"} {
+		var allowed bool
+		if err := d.App.QueryRow(ctx, "SELECT has_table_privilege(current_user, $1, $2)",
+			"onm."+partitions[0].Name, privilege).Scan(&allowed); err != nil {
+			t.Fatal(err)
+		}
+		if allowed {
+			t.Errorf("onm_app can %s a named audit partition", privilege)
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/anhtn1980/opennetmanager/internal/platform/metrics"
@@ -36,8 +37,12 @@ func Verify(ctx context.Context, pool *pgxpool.Pool, security *metrics.Security)
 	return err
 }
 
-func verify(ctx context.Context, pool *pgxpool.Pool) error {
-	rows, err := pool.Query(ctx, `SELECT seq, action, prev_hash, hash, hash = `+recordHashSQL+`,
+type chainReader interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+func verify(ctx context.Context, reader chainReader) error {
+	rows, err := reader.Query(ctx, `SELECT seq, action, prev_hash, hash, hash = `+recordHashSQL+`,
 		CASE WHEN action = 'audit.retention_anchor' THEN details END
 		FROM onm.audit_record ORDER BY seq`)
 	if err != nil {

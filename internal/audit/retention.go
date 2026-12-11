@@ -81,6 +81,11 @@ func anchor(ctx context.Context, tx pgx.Tx, part partman.Partition) (bool, error
 			Scan(&earlierSurvives); err != nil || earlierSurvives {
 			return false, err
 		}
+		// Anchor the verified chain, preserving evidence if an old record
+		// has been edited. The append lock keeps the boundary stable.
+		if err := verify(ctx, tx); err != nil {
+			return false, err
+		}
 		details, err = json.Marshal(anchorDetails{Partition: part.Name, LastSeq: lastSeq, LastHash: hex.EncodeToString(lastHash)})
 	}
 	if err != nil {
