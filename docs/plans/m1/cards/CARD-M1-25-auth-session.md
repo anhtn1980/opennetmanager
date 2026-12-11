@@ -28,6 +28,7 @@ Server-side sessions with the SEC-004 cookie rules, step-up marking and login th
 - [ ] Id rotation on login and on privilege change (role or password change); idle timeout (default 30 min) and absolute timeout (default 12 h) read from settings through an interface with the bounds of OQ-M1-10; logout and password change invalidate server-side; list and revoke own and (for admins) other users' sessions.
 - [ ] `MarkStepUp(session)` sets `step_up_at`; `StepUpValid(session, now)` is true for 5 minutes (SEC-011).
 - [ ] Throttling: per account and per source IP exponential delay with a ceiling and no permanent lock-out of the admin; every failure and every throttle decision is sent to the audit sink; error results are generic (`login-failed`), and the unknown-user path does equal work (SEC-003). Counters exposed as metrics.
+- [ ] Provide a bounded, process-wide limit on concurrent password verifications (ADR-021). Known-user checks and unknown-user dummy checks use the same limit, and cancellation while waiting does not consume a verification slot.
 - [ ] Tests with a fake clock: timeouts, rotation, step-up expiry, throttle curve, user enumeration timing guard (statistical bound), session fixation attempt. `go test ./internal/auth/session/... ./internal/auth/throttle/...` plus integration against `auth/store`.
 - [ ] PR cites SEC-003, SEC-004, SEC-011; labelled `gate:G1`.
 - [ ] `make check` passes locally and in CI; every new test was executed and its output is linked in the PR (never report a test as passing unless it ran).
