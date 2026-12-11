@@ -49,9 +49,10 @@ type row struct {
 // Service reads and writes settings. It caches rows in the process: a change
 // made by another process is not seen until restart.
 type Service struct {
-	pool     *pgxpool.Pool
-	audit    AuditSink
-	registry *Registry
+	pool               *pgxpool.Pool
+	audit              AuditSink
+	registry           *Registry
+	deploymentDefaults map[string]any
 
 	// load serialises filling and invalidating the cache, so that a slow read
 	// cannot put back a value that a write has just replaced.
@@ -87,6 +88,9 @@ func New(ctx context.Context, pool *pgxpool.Pool, audit AuditSink, opts ...Optio
 		return nil, errors.New("settings: a pool and an audit sink are required")
 	}
 	s := newService(pool, audit, opts...)
+	if err := s.applyDeploymentDefaults(); err != nil {
+		return nil, err
+	}
 	for _, d := range s.registry.all() {
 		if d.generate == nil {
 			continue
