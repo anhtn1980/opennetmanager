@@ -318,3 +318,27 @@ func TestMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestCompositionImports(t *testing.T) {
+	r, err := loadRules("rules.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pgx = "github.com/jackc/pgx/v5"
+	const pool = pgx + "/pgxpool"
+	const httpx = "internal/api/httpx"
+	for _, tc := range []struct{ path, imp, local, want string }{
+		{"internal/app/app.go", pool, "", ""},
+		{"internal/app/app.go", fixtureModule + "/" + httpx, httpx, ""},
+		{"internal/app/app.go", pgx, "", "R5"},
+		{"internal/app/deps.go", pgx, "", ""},
+		{"internal/app/deps.go", "database/sql", "", "R5"},
+		{"internal/app/mount_settings.go", pool, "", "R5"},
+		{"internal/app/mount_settings.go", fixtureModule + "/" + httpx, httpx, "R1"},
+	} {
+		got := r.check("internal/app", tc.path, tc.imp, tc.local)
+		if tc.want == "" && len(got) != 0 || tc.want != "" && (len(got) != 1 || got[0].Rule != tc.want) {
+			t.Errorf("%s importing %s: got %v, want %q", tc.path, tc.imp, got, tc.want)
+		}
+	}
+}
