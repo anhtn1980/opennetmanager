@@ -1,6 +1,6 @@
 # ADR-020: Delegated approval for M1 delivery (autonomy level B)
 
-- **Status:** Accepted (owner approved; PR #81 merged 2026-12-04)
+- **Status:** Superseded by [ADR-023](ADR-023-all-g1-delegation.md) (originally accepted in PR #81 on 2026-12-04)
 - **Date:** 2026-12-04
 - **Decision owner:** Project owner
 

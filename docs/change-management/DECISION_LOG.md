@@ -35,3 +35,5 @@
 | D-031 | PR #85 (G0) merged by the coordinating session under AGENT_WORKFLOW §3.1 item 2, without asking the owner (2026-12-04) | Accepted | [ADR-021](adr/ADR-021-m1-batch3-approvals.md) |
 
 Material decisions require an ADR in `adr/` documenting context, options, decision, consequences and status.
+
+- 2026-12-11 — Owner delegates approval and merge for all G1 pull requests under the exact-head CI and review conditions in [ADR-023](adr/ADR-023-all-g1-delegation.md). G2 remains manual.
