@@ -317,3 +317,16 @@ func TestDeferIfMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestRequireIfMatchFailsClosedWithoutValidation(t *testing.T) {
+	p, _ := newProblems(t)
+	v := newValidator(t, p, ValidatorOptions{DeferIfMatch: true})
+	next := v.RequireIfMatch(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("handler reached without validated operation")
+	}))
+	w := httptest.NewRecorder()
+	next.ServeHTTP(w, httptest.NewRequest(http.MethodPatch, "/api/v1/auth/me", nil))
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status %d, want internal server error", w.Code)
+	}
+}

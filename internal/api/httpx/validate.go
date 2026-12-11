@@ -255,7 +255,12 @@ func (v *Validator) validateRequest(w http.ResponseWriter, r *http.Request, op *
 // by Middleware. Resource handlers still compare the supplied tag to state.
 func (v *Validator) RequireIfMatch(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if missingIfMatch(r, operationFrom(r.Context())) {
+		op := operationFrom(r.Context())
+		if op == nil {
+			v.problems.Write(w, r, &Problem{Code: CodeInternalError})
+			return
+		}
+		if missingIfMatch(r, op) {
 			v.problems.Write(w, r, &Problem{Code: CodePreconditionRequired})
 			return
 		}
@@ -264,7 +269,7 @@ func (v *Validator) RequireIfMatch(next http.Handler) http.Handler {
 }
 
 func missingIfMatch(r *http.Request, op *operation) bool {
-	return op != nil && op.ifMatch && r.Header.Get(headerIfMatch) == ""
+	return op.ifMatch && r.Header.Get(headerIfMatch) == ""
 }
 
 func setBody(r *http.Request, body []byte) {
