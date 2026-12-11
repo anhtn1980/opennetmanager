@@ -26,11 +26,11 @@ type middleware struct {
 	wrap  func(http.Handler) http.Handler
 }
 
-type startupCheck func(context.Context, Deps) error
+type startupCheck func(context.Context, StartupDeps) error
 
 type background struct {
-	start func(context.Context, Deps) error
-	stop  func(context.Context, Deps) error
+	start func(context.Context, BackgroundDeps) error
+	stop  func(context.Context, BackgroundDeps) error
 }
 
 // Mux accepts method-and-path patterns from the registered OpenAPI group.
@@ -75,19 +75,19 @@ func (r *Registry) RegisterHandlers(group string, mount func(Mux, Deps)) {
 	register(&r.mounts, group, mount, mount != nil)
 }
 
-func RegisterStartupCheck(name string, check func(context.Context, Deps) error) {
+func RegisterStartupCheck(name string, check func(context.Context, StartupDeps) error) {
 	defaults.RegisterStartupCheck(name, check)
 }
 
-func (r *Registry) RegisterStartupCheck(name string, check func(context.Context, Deps) error) {
+func (r *Registry) RegisterStartupCheck(name string, check func(context.Context, StartupDeps) error) {
 	register(&r.checks, name, startupCheck(check), check != nil)
 }
 
-func RegisterBackground(name string, start, stop func(context.Context, Deps) error) {
+func RegisterBackground(name string, start, stop func(context.Context, BackgroundDeps) error) {
 	defaults.RegisterBackground(name, start, stop)
 }
 
-func (r *Registry) RegisterBackground(name string, start, stop func(context.Context, Deps) error) {
+func (r *Registry) RegisterBackground(name string, start, stop func(context.Context, BackgroundDeps) error) {
 	register(&r.backgrounds, name, background{start, stop}, start != nil && stop != nil)
 }
 

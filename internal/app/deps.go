@@ -17,14 +17,26 @@ import (
 
 // Deps contains the shared dependencies supplied by the composition root.
 type Deps struct {
-	Config     *config.Config
-	Logger     *slog.Logger
-	Owner      *pgxpool.Pool
-	App        *pgxpool.Pool
-	Maint      *pgxpool.Pool
-	Audit      *audit.Writer
-	Settings   *settings.Service
-	Metrics    *metrics.Registry
+	Config *config.Config
+	Logger *slog.Logger
+
+	App *pgxpool.Pool
+
+	Audit    *audit.Writer
+	Settings *settings.Service
+	Metrics  *metrics.Registry
+}
+
+// StartupDeps supplies configuration needed for privileged startup checks.
+type StartupDeps struct {
+	Deps
+	MasterKey config.MasterKey
+}
+
+// BackgroundDeps provides the partition manager, which owns the maintenance
+// connection. Ordinary HTTP handlers receive only Deps.
+type BackgroundDeps struct {
+	Deps
 	Partitions *partman.Manager
 }
 

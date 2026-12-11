@@ -14,6 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anhtn1980/opennetmanager/internal/platform/config"
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	auditapi "github.com/anhtn1980/opennetmanager/internal/api/gen/audit"
 	auth "github.com/anhtn1980/opennetmanager/internal/api/gen/auth"
 	credentials "github.com/anhtn1980/opennetmanager/internal/api/gen/credentials"
@@ -75,9 +78,12 @@ func (o Options) registry() *Registry {
 // Application holds the initialized transport and dependencies. Close it after
 // Run returns, or after serving requests directly through Handler in tests.
 type Application struct {
-	deps     Deps
-	registry *Registry
-	public   *httpserver.Server
+	deps       Deps
+	registry   *Registry
+	public     *httpserver.Server
+	maint      *pgxpool.Pool
+	partitions *partman.Manager
+	masterKey  config.MasterKey
 }
 
 func New(ctx context.Context, deps Deps, opts Options) (*Application, error) {
@@ -91,10 +97,16 @@ func New(ctx context.Context, deps Deps, opts Options) (*Application, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	if err := openPools(ctx, &deps); err != nil {
+	cfg := *deps.Config
+	appPool, maint, err := openPools(ctx, &cfg)
+	if err != nil {
 		return nil, err
 	}
-	a := &Application{deps: deps, registry: registry}
+	masterKey := cfg.MasterKey
+	cfg.Database = config.Database{}
+	cfg.MasterKey = config.MasterKey{}
+	deps.Config, deps.App = &cfg, appPool
+	a := &Application{deps: deps, registry: registry, maint: maint, masterKey: masterKey}
 	if err := a.initialize(ctx, opts.Now); err != nil {
 		a.Close()
 		return nil, err
@@ -105,41 +117,40 @@ func New(ctx context.Context, deps Deps, opts Options) (*Application, error) {
 func (a *Application) Handler() http.Handler { return a.public.Handler() }
 
 func (a *Application) Close() {
-	a.deps.Maint.Close()
+	a.maint.Close()
 	a.deps.App.Close()
-	a.deps.Owner.Close()
 }
 
-func openPools(ctx context.Context, d *Deps) (err error) {
-	dsn, env, err := db.OwnerDSN(d.Config)
+func openPools(ctx context.Context, cfg *config.Config) (*pgxpool.Pool, *pgxpool.Pool, error) {
+	if !cfg.Database.App.Value.IsSet() || !cfg.Database.Maint.Value.IsSet() {
+		return nil, nil, errors.New("app: app and maintenance database DSNs are required")
+	}
+	if err := migrateDatabase(ctx, cfg); err != nil {
+		return nil, nil, err
+	}
+	app, err := db.NewAppPool(ctx, cfg.Database.App.Value.Reveal())
+	if err != nil {
+		return nil, nil, err
+	}
+	maint, err := db.NewMaintPool(ctx, cfg.Database.Maint.Value.Reveal())
+	if err != nil {
+		app.Close()
+		return nil, nil, err
+	}
+	return app, maint, nil
+}
+
+func migrateDatabase(ctx context.Context, cfg *config.Config) error {
+	dsn, env, err := db.OwnerDSN(cfg)
 	if err != nil {
 		return err
 	}
-	if !d.Config.Database.App.Value.IsSet() || !d.Config.Database.Maint.Value.IsSet() {
-		return errors.New("app: app and maintenance database DSNs are required")
-	}
-	d.Owner, err = db.NewOwnerPool(ctx, dsn)
+	owner, err := db.NewOwnerPool(ctx, dsn)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if err != nil {
-			d.Owner.Close()
-		}
-	}()
-	if _, err = db.Migrate(ctx, d.Owner, env, nil); err != nil {
-		return err
-	}
-	d.App, err = db.NewAppPool(ctx, d.Config.Database.App.Value.Reveal())
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			d.App.Close()
-		}
-	}()
-	d.Maint, err = db.NewMaintPool(ctx, d.Config.Database.Maint.Value.Reveal())
+	defer owner.Close()
+	_, err = db.Migrate(ctx, owner, env, nil)
 	return err
 }
 
@@ -150,11 +161,11 @@ func (a *Application) initialize(ctx context.Context, now func() time.Time) erro
 	if err != nil {
 		return err
 	}
-	partitions, err := partman.New(d.Maint, d.Metrics)
+	partitions, err := partman.New(a.maint, d.Metrics)
 	if err != nil {
 		return err
 	}
-	d.Partitions = partitions
+	a.partitions = partitions
 	if err := audit.RegisterPartitions(partitions); err != nil {
 		return err
 	}
@@ -177,7 +188,7 @@ func (a *Application) initialize(ctx context.Context, now func() time.Time) erro
 		return err
 	}
 	check := func(ctx context.Context) error {
-		return checkReady(ctx, d, a.registry, expected, now())
+		return checkReady(ctx, StartupDeps{Deps: d, MasterKey: a.masterKey}, a.registry, partitions, expected, now())
 	}
 	if err := check(ctx); err != nil {
 		return err
@@ -207,7 +218,7 @@ func (a *Application) initialize(ctx context.Context, now func() time.Time) erro
 }
 
 func (a *Application) Run(ctx context.Context) (result error) {
-	d := a.deps
+	d := BackgroundDeps{Deps: a.deps, Partitions: a.partitions}
 	registry := a.registry
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -265,7 +276,7 @@ func serve(ctx context.Context, public *httpserver.Server, management *http.Serv
 	return result
 }
 
-func checkReady(ctx context.Context, d Deps, registry *Registry, expected []migrate.Migration, now time.Time) error {
+func checkReady(ctx context.Context, d StartupDeps, registry *Registry, partitions *partman.Manager, expected []migrate.Migration, now time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := d.App.Ping(ctx); err != nil {
@@ -281,7 +292,7 @@ func checkReady(ctx context.Context, d Deps, registry *Registry, expected []migr
 			return fmt.Errorf("migration %d checksum mismatch", migration.Version)
 		}
 	}
-	missing, err := d.Partitions.Check(ctx, now)
+	missing, err := partitions.Check(ctx, now)
 	if err != nil {
 		return err
 	}
@@ -386,7 +397,7 @@ func buildAPI(d Deps, registry *Registry, problems *httpx.Problems, ready func(c
 			err = fmt.Errorf("app: mount API routes: %v", recovered)
 		}
 	}()
-	validator, err := httpx.NewValidator(problems, httpx.ValidatorOptions{})
+	validator, err := httpx.NewValidator(problems, httpx.ValidatorOptions{DeferIfMatch: true})
 	if err != nil {
 		return routes, err
 	}
@@ -456,6 +467,7 @@ func buildAPI(d Deps, registry *Registry, problems *httpx.Problems, ready func(c
 	chain := registry.chain(dispatch,
 		middleware{CSRF, "csrf", problems.CSRF(httpx.CSRFOptions{})},
 		middleware{Validate, "openapi", validator.Middleware},
+		middleware{ETag, "if-match", validator.RequireIfMatch},
 	)
 	routes.handler = d.Metrics.HTTP().Middleware(routes.template)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		op, ok := routes.ops[routes.route(r)]

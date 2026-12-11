@@ -31,7 +31,17 @@ func TestComposition(t *testing.T) {
 		}
 	}
 	r := Registry(record("authn"), record("authz"))
-	r.RegisterMiddleware(app.Idempotency, "idempotency", record("idempotency"))
+	replay := false
+	r.RegisterMiddleware(app.Idempotency, "idempotency", func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			order = append(order, "idempotency")
+			if replay {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
 	r.RegisterMiddleware(app.ETag, "etag", record("etag"))
 	r.RegisterMiddleware(app.Audit, "audit", func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +56,9 @@ func TestComposition(t *testing.T) {
 			if !ok || op.Permission != "self" {
 				t.Errorf("route operation is %+v", op)
 			}
+			if d.Config.Database.Owner.Value.IsSet() || d.Config.Database.Maint.Value.IsSet() || d.Config.MasterKey.EnvValue.IsSet() {
+				t.Error("handler received privileged configuration")
+			}
 			idle, err := settings.Value[int](r.Context(), d.Settings, settings.AuthSessionIdleMinutes)
 			if err != nil || idle != 45 {
 				t.Errorf("idle fallback = %d, %v", idle, err)
@@ -54,7 +67,7 @@ func TestComposition(t *testing.T) {
 		})
 	})
 	var unready bool
-	r.RegisterStartupCheck("test", func(context.Context, app.Deps) error {
+	r.RegisterStartupCheck("test", func(context.Context, app.StartupDeps) error {
 		if unready {
 			return errors.New("test check unavailable")
 		}
@@ -62,8 +75,8 @@ func TestComposition(t *testing.T) {
 	})
 	started := make(chan struct{})
 	stopped := make(chan struct{})
-	r.RegisterBackground("test", func(context.Context, app.Deps) error { close(started); return nil },
-		func(context.Context, app.Deps) error { close(stopped); return nil })
+	r.RegisterBackground("test", func(context.Context, app.BackgroundDeps) error { close(started); return nil },
+		func(context.Context, app.BackgroundDeps) error { close(stopped); return nil })
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	cfg := Config(t, db.OwnerDSN, db.AppDSN, db.MaintDSN)
@@ -81,10 +94,40 @@ func TestComposition(t *testing.T) {
 	if w.Header().Get("X-Correlation-ID") == "" || w.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("transport headers missing: %v", w.Header())
 	}
+	for _, hit := range []bool{true, false} {
+		replay = hit
+		order = nil
+		req := httptest.NewRequest(http.MethodPatch, "/api/v1/auth/me", strings.NewReader(`{"email":null}`))
+		req.Header.Set("Content-Type", "application/merge-patch+json")
+		w := httptest.NewRecorder()
+		a.Handler().ServeHTTP(w, req)
+		want := http.StatusPreconditionRequired
+		if hit {
+			want = http.StatusNoContent
+		}
+		if w.Code != want || !slices.Contains(order, "idempotency") {
+			t.Fatalf("replay %t: status %d, order %v, body %s", hit, w.Code, order, w.Body)
+		}
+	}
 	if w := request("/ready"); w.Code != 200 {
 		t.Fatalf("ready: %d %s", w.Code, w.Body)
 	}
 	unready = true
+	for _, hit := range []bool{true, false} {
+		replay = hit
+		order = nil
+		req := httptest.NewRequest(http.MethodPatch, "/api/v1/auth/me", strings.NewReader(`{"email":null}`))
+		req.Header.Set("Content-Type", "application/merge-patch+json")
+		w := httptest.NewRecorder()
+		a.Handler().ServeHTTP(w, req)
+		want := http.StatusPreconditionRequired
+		if hit {
+			want = http.StatusNoContent
+		}
+		if w.Code != want || !slices.Contains(order, "idempotency") {
+			t.Fatalf("replay %t: status %d, order %v, body %s", hit, w.Code, order, w.Body)
+		}
+	}
 	if w := request("/ready"); w.Code != 503 || strings.Contains(w.Body.String(), "test check unavailable") {
 		t.Fatalf("unready: %d %s", w.Code, w.Body)
 	}
