@@ -220,8 +220,9 @@ func checkPackage(rules *Rules, modPath, modDir, pkgPath string) ([]Violation, e
 				return nil, err
 			}
 			local, _ := localDir(modPath, imp)
-			for _, v := range rules.check(rel, imp, local) {
-				v.File = strings.TrimPrefix(rel+"/"+name, "./")
+			source := strings.TrimPrefix(rel+"/"+name, "./")
+			for _, v := range rules.check(rel, source, imp, local) {
+				v.File = source
 				v.Line = fset.Position(spec.Pos()).Line
 				violations = append(violations, v)
 			}
