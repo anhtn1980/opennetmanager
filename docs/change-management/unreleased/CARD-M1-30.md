@@ -1,0 +1,1 @@
+- Added the application composition root and `onm-server serve` with a migration-only mode, modular API and lifecycle registrations, and effective settings defaults. Serving requires registered authentication and authorization. Health and readiness run on the public listener and Prometheus metrics run on the management listener.
