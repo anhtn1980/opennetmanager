@@ -127,7 +127,7 @@ func (t *Table) Check(ctx context.Context, pattern string, subject *Subject, vie
 	if subject == nil {
 		return Unauthenticated, nil
 	}
-	if subject.IsToken && !slices.Contains(subject.Scopes, r.permission) {
+	if subject.IsToken && r.permission != "self" && !slices.Contains(subject.Scopes, r.permission) {
 		return PermissionDenied, nil
 	}
 	permitted := r.permission == "self" || r.permission == "stream.subscribe"

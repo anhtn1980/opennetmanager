@@ -37,7 +37,7 @@ func TestAuthorizationMatrix(t *testing.T) {
 		{"viewer export opt-in", "GET /api/v1/exports/{dataset}", viewer, true, Allow},
 		{"narrow token reads sites", "GET /api/v1/sites", narrow, false, Allow},
 		{"narrow token cannot manage users", "GET /api/v1/users", narrow, false, PermissionDenied},
-		{"narrow token does not inherit self scope", "GET /api/v1/system/info", narrow, false, PermissionDenied},
+		{"narrow token has implied self", "GET /api/v1/system/info", narrow, false, Allow},
 		{"admin must step up", "POST /api/v1/users", admin, false, StepUpRequired},
 		{"stepped-up admin can create users", "POST /api/v1/users", adminStepUp, false, Allow},
 		{"token cannot step up", "POST /api/v1/users", &Subject{Roles: []string{"admin"}, Scopes: []string{"user.manage"}, IsToken: true, SteppedUp: true}, false, StepUpNotAvailable},
