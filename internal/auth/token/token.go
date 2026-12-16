@@ -3,12 +3,12 @@ package token
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
+
 	"encoding/base64"
 	"errors"
 	"net/netip"
 	"slices"
-	"strings"
+
 	"time"
 
 	"github.com/google/uuid"
@@ -75,16 +75,25 @@ func (s *Service) Create(ctx context.Context, user uuid.UUID, name string, scope
 			return store.Token{}, "", ErrPermissionDenied
 		}
 	}
-	var secret [secretSize]byte
-	rand.Read(secret[:])
-	raw := prefix + base64.RawURLEncoding.EncodeToString(secret[:])
-	row, err := s.store.CreateToken(ctx, store.NewToken{
-		UserID: user, Name: name, Prefix: raw[:store.PrefixLength], Hash: store.Hash(raw), Scopes: scopes, ExpiresAt: expires.UTC(),
-	})
-	if err != nil {
-		return store.Token{}, "", err
+	if len(scopes) == 0 {
+		return store.Token{}, "", ErrPermissionDenied
 	}
-	return row, raw, nil
+	for range 8 {
+		var secret [secretSize]byte
+		rand.Read(secret[:])
+		raw := prefix + base64.RawURLEncoding.EncodeToString(secret[:])
+		row, err := s.store.CreateToken(ctx, store.NewToken{
+			UserID: user, Name: name, Prefix: raw[:store.PrefixLength], Hash: store.Hash(raw), Scopes: scopes, ExpiresAt: expires.UTC(),
+		})
+		if errors.Is(err, store.ErrPrefixTaken) {
+			continue
+		}
+		if err != nil {
+			return store.Token{}, "", err
+		}
+		return row, raw, nil
+	}
+	return store.Token{}, "", store.ErrPrefixTaken
 }
 
 // Principal carries the token identity and its scope ceiling. The authorizer
@@ -130,11 +139,11 @@ func validFormat(raw string) bool {
 	if len(raw) != len(prefix)+base64.RawURLEncoding.EncodedLen(secretSize) {
 		return false
 	}
-	if subtle.ConstantTimeCompare([]byte(raw[:len(prefix)]), []byte(prefix)) != 1 {
+	if raw[:len(prefix)] != prefix {
 		return false
 	}
 	var decoded [secretSize]byte
-	n, err := base64.RawURLEncoding.Strict().Decode(decoded[:], []byte(strings.TrimPrefix(raw, prefix)))
+	n, err := base64.RawURLEncoding.Strict().Decode(decoded[:], []byte(raw[len(prefix):]))
 	return err == nil && n == secretSize
 }
 

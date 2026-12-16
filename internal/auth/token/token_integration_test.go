@@ -80,7 +80,7 @@ func TestTokenLifecycle(t *testing.T) {
 	if _, err := service.Authenticate(ctx, raw, ip); !errors.Is(err, ErrUnauthenticated) {
 		t.Fatalf("revoked token: %v", err)
 	}
-	_, expiring, err := service.Create(ctx, user.ID, "expiry", nil, now.Add(time.Minute))
+	_, expiring, err := service.Create(ctx, user.ID, "expiry", []string{"inventory.read"}, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
