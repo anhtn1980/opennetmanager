@@ -1,0 +1,1 @@
+- Enforce OpenAPI route permissions, role grants, token scopes, viewer export settings and session step-up in the authorization middleware.
