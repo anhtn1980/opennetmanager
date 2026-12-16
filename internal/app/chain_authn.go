@@ -18,11 +18,13 @@ import (
 
 func init() { RegisterMiddleware(Authenticate, "request-authentication", authenticationMiddleware) }
 
-func requestPrincipal(r *http.Request) (authn.Principal, bool) {
+// AuthenticatedPrincipal returns the identity placed on the request by authn.
+func AuthenticatedPrincipal(r *http.Request) (authn.Principal, bool) {
 	return authn.FromContext(r.Context())
 }
 
-func principalStepUpValid(p authn.Principal, now time.Time) bool {
+// PrincipalStepUpValid reports whether the cookie principal has recent step-up.
+func PrincipalStepUpValid(p authn.Principal, now time.Time) bool {
 	return !p.IsToken && session.StepUpValid(store.Session{StepUpAt: p.StepUpAt}, now)
 }
 
