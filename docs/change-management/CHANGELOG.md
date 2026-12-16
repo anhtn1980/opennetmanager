@@ -1,5 +1,43 @@
 # Changelog
 
+## 2026-12-17 — M1 fourth and fifth batches (29 of 50 cards)
+Merged CARD-M1-03, 06, 11, 14, 22, 25, 26, 28, 29, 30 and 42, with follow-ups (PRs #88–#116). Added ADR-022 (settings precedence, status still Proposed) and ADR-023 (delegation for all G1 pull requests, superseding ADR-020). This section folds the changelog fragments of those pull requests.
+
+### Added
+- Module-boundary lint `tools/modlint` (CARD-M1-03; ADR-002), part of `make lint` through `make/modlint.mk`. Rules R1–R5 with their module, shared-package and database allow-lists in `tools/modlint/rules.yaml`. It reads the non-test and test files of every package of the root module, including files excluded by build constraints.
+- Dependency `golang.org/x/tools` v0.52.0 (BSD-3-Clause; M1_PLAN §14, tests/tools), used only by `tools/modlint`; `golang.org/x/mod` v0.42.0 (BSD-3-Clause) as an indirect requirement.
+- Proto toolchain for the plugin protocol `onm.plugin.v1` (CARD-M1-06, SPEC-003 P-01): `buf` lint (`STANDARD`, no exceptions), a breaking-change check against the PR base that fails unless the PR is labelled `gate:G1`, and a `proto` CI workflow. Generated Go bindings in `gen/go/onm/plugin/v1`, with a drift check in `make gen-check`.
+- Runtime dependencies `google.golang.org/protobuf` (BSD-3-Clause) and `google.golang.org/grpc` (Apache-2.0).
+- SNMP device simulator for tests (`tools/devsim`, CARD-M1-11): `snmpsim` in a container serves synthetic fixtures over SNMP v1, v2c and v3, one engine per documentation address, inside isolated Docker networks. `make sim-up`, `make sim-down`, `make sim-validate`; `make sim-smoke` is part of the integration tests (SEC-085). A fixture loader validates `fixture.yaml` against `schemas/simulator-fixture.schema.json` and refuses non-documentation addresses, non-synthetic data, real vendor OIDs and non-test credentials. Three synthetic baseline fixtures (L2 switch, router, access point with hostile strings for SEC-020 tests).
+- Migration `0003_auth_init.sql` (CARD-M1-14): `app_user`, `role` (seeded with `viewer`, `operator`, `admin` as in SPEC-005 §3.3), `user_role`, `auth_identity` (unused until M4), `user_session`, `api_token`, and the foreign key `setting.updated_by → app_user`, with schema snapshots. Grants: `onm_readonly` cannot read `password_hash`, `id_hash` or `token_hash`; `onm_app` only reads `role`; `onm_maint` may delete from `user_session`.
+- `internal/auth/store`: users with soft delete and login counters, role assignments, sessions, API tokens. Session ids and tokens enter the store only as SHA-256 digests (SEC-004, SEC-006); password hashes must be Argon2id PHC strings (SEC-002).
+- Append-only monthly audit records (migration `0004`), a transaction-scoped hash-chain writer, verified retention anchors, and `onm-server audit verify` (CARD-M1-22, SEC-040–042 and SEC-044).
+- Server-side session issuance, rotation, revocation and step-up expiry, plus bounded login backoff and a shared password verification limit; failed login and throttle decisions emit audit records and metrics (CARD-M1-25).
+- API token service with one-time secret issuance, bounded expiry, scope checks, rate-limited usage tracking and user-scoped revocation (CARD-M1-26).
+- Authorization middleware that enforces OpenAPI route permissions, role grants, token scopes, viewer export settings and session step-up (CARD-M1-28).
+- Cookie session and bearer authentication middleware backed by the services above; protected routes receive a principal for authorization, and verified bearer requests are marked for CSRF handling (CARD-M1-29).
+- Application composition root and `onm-server serve` with a migration-only mode, modular API and lifecycle registrations, and effective settings defaults (CARD-M1-30). Serving requires registered authentication and authorization. Health and readiness run on the public listener; Prometheus metrics run on the management listener.
+- Web UI shell (CARD-M1-42): React Router layout (sidebar, top bar), route slots, 404 and error pages, theme tokens with system fonts only (SEC-021); i18next with English and Vietnamese catalogues, a parity test, and a language switch saved through `updateMe.locale` with the browser language as fallback; an auth guard that routes to `/setup`, `/login` or the application from `getSetupStatus` and `getMe` (only problem code `unauthenticated` ends a session; `/login` and `/setup` are placeholders for CARD-M1-43); `<UntrustedText>` for device and network strings (SEC-020); feature modules under `web/src/features/<name>/`.
+- Web runtime dependencies `react-router` 7.18.7 and `i18next` 26.7.2 (both MIT).
+
+### Changed
+- CARD-M1-03 fixed two imports that broke the new rules, without a rule change or exemption (owner-approved, with an extension of the card's owned paths): `tools/schemasnap` gets its pool from the new `schematest.Open` and no longer imports `pgxpool` (R5); the inventory store integration test uses its own stand-in for the collector module's `SiteUse` (R1).
+- CARD-M1-42: `web/src/main.tsx` now mounts the shell, and nothing else. `web/scripts/check-dist.mjs` is weaker by one narrow allowance, in scripts only: the literal `"http://localhost"` with nothing else inside its quotes, and `https://reactrouter.com/en/main/routers/picking-a-router.` only as the end of React Router's "must be used within a data router" message.
+- Settings fall back as decided in ADR-022 (#104, #105). `If-Match` is checked after the idempotency lookup (#108). Composition-root and auth-wiring import rules were added to `tools/modlint/rules.yaml` (#109, #113). Login rechecks the credential under the account lock (#111). A generated check covers every OpenAPI route (#115).
+
+### Fixed
+- Partition retention values beyond the four-digit calendar range are rejected, and current and future partitions are protected from expiry (CARD-M1-12 follow-up, PR #72 finding 1; #98).
+- Partition cleanup re-reads a parent's retention before each candidate drop; an unavailable or invalid policy keeps the partition (CARD-M1-12 follow-up, PR #72 finding 2; #100).
+
+### Security
+- Go 1.27.5 is required and the container builder is pinned to its patched image. `golang.org/x/net` is upgraded to v0.64.0 for GO-2026-7051 and GO-2026-7052, with the required `x/crypto` v0.60.0 (#101).
+- A dump of `app_user`, `user_session` and `api_token` cannot be taken as `onm_readonly` (CARD-M1-14).
+
+### Known limitations
+- Migration `0003` has a lower number than `0007`, already on `main`; a database migrated with `0007` accepts it, `0004` and the later `0005`, `0006` only with `ONM_ENV=dev` or `test` (ADR-021).
+- The real inventory/collector pairing (`inventory/store.New` with `collector/store.SiteInUse`) was untested before the composition root; R1 rejects some planned imports of the handler cards, which have needed rule changes (#109, #113).
+- The build check cannot tell React Router's bare `"http://localhost"` literal from the same literal in other code; the Content-Security-Policy is the runtime control. A `react-router` upgrade that rewords either allowed string fails the build and needs a new review.
+
 ## 2026-12-04 — M1 third batch (18 of 50 cards)
 Merged CARD-M1-13, 21, 24, 41 and 45 (PRs #82–#86). Added ADR-021 (owner approvals and the delegated merge) and corrected the status of ADR-020 to Accepted.
 

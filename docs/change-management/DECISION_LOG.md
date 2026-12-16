@@ -34,5 +34,6 @@
 | D-030 | PR #84: `onm_app` may not `UPDATE` or `DELETE` `change_record`; no foreign key on `site_id`; merge after #82 (owner, 2026-12-04) | Accepted | [ADR-021](adr/ADR-021-m1-batch3-approvals.md) |
 | D-031 | PR #85 (G0) merged by the coordinating session under AGENT_WORKFLOW §3.1 item 2, without asking the owner (2026-12-04) | Accepted | [ADR-021](adr/ADR-021-m1-batch3-approvals.md) |
 | D-032 | Standing delegation for all G1 pull requests with exact-head CI and independent review; G2 remains manual | Accepted | [ADR-023](adr/ADR-023-all-g1-delegation.md) |
+| D-033 | Precedence between configuration and stored settings for session timeouts and update checks; implemented in #105. The ADR status is still Proposed and needs the owner's confirmation | Proposed | [ADR-022](adr/ADR-022-m1-settings-precedence.md) |
 
 Material decisions require an ADR in `adr/` documenting context, options, decision, consequences and status.

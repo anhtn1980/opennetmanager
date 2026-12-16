@@ -1,1 +1,0 @@
-- Added cookie session and bearer authentication middleware backed by the existing services. Protected routes receive a principal for authorization and verified bearer requests are marked for CSRF handling.

@@ -24,7 +24,7 @@ OpenNetManager is a local-first, hybrid-capable, multi-vendor network management
 - `docs/development/`: coding, testing and completion standards.
 
 ## Current phase
-M0.5 — design hardening. Target users: SMB/office IT, system integrators and device distributors, starting with one site. Stack: Go, PostgreSQL, React + TypeScript, out-of-process gRPC plugins, Docker Compose. See the [Design Review](docs/architecture/DESIGN_REVIEW_2026-12.md), [PRD](docs/product/PRODUCT_REQUIREMENTS.md), [Roadmap](docs/project-management/ROADMAP.md) and [Agent Workflow](docs/development/AGENT_WORKFLOW.md). No working application, CI pipeline or vendor integration exists yet.
+M1 — first runnable foundation, in progress (29 of 50 cards merged as of 2026-12-17). Target users: SMB/office IT, system integrators and device distributors, starting with one site. Stack: Go, PostgreSQL, React + TypeScript, out-of-process gRPC plugins, Docker Compose. See the [Design Review](docs/architecture/DESIGN_REVIEW_2026-12.md), [PRD](docs/product/PRODUCT_REQUIREMENTS.md), [Roadmap](docs/project-management/ROADMAP.md) and [Agent Workflow](docs/development/AGENT_WORKFLOW.md). CI runs on every pull request. The server binary, database migrations, authentication services and UI shell exist; API handlers, first-run setup and the Compose deployment are still in progress, and no vendor integration exists yet. Status: [CURRENT_STATUS.md](docs/project-management/CURRENT_STATUS.md).
 
 ## License
 Licensed under the [Apache License 2.0](LICENSE) ([ADR-010](docs/change-management/adr/ADR-010-license-apache-2.md)). See [NOTICE](NOTICE) and [LICENSE-STATUS.md](LICENSE-STATUS.md).
