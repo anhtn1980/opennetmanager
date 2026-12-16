@@ -73,7 +73,7 @@ func (h Handler) Logout(w http.ResponseWriter, r *http.Request, _ api.LogoutPara
 }
 
 func (h Handler) GetMe(w http.ResponseWriter, r *http.Request) {
-	me, etag, err := h.Operations.Me(r)
+	me, etag, err := h.Me(r)
 	h.respond(w, r, http.StatusOK, me, etag, nil, err)
 }
 
@@ -91,17 +91,17 @@ func (h Handler) ChangeOwnPassword(w http.ResponseWriter, r *http.Request, _ api
 	if !ok {
 		return
 	}
-	cookie, err := h.Operations.Password(r, body)
+	cookie, err := h.Password(r, body)
 	h.respond(w, r, http.StatusNoContent, nil, "", cookie, err)
 }
 
 func (h Handler) ListOwnSessions(w http.ResponseWriter, r *http.Request, params api.ListOwnSessionsParams) {
-	page, err := h.Operations.Sessions(r, params)
+	page, err := h.Sessions(r, params)
 	h.respond(w, r, http.StatusOK, page, "", nil, err)
 }
 
 func (h Handler) RevokeOwnSession(w http.ResponseWriter, r *http.Request, id string, _ api.RevokeOwnSessionParams) {
-	cookie, err := h.Operations.RevokeSession(r, id)
+	cookie, err := h.RevokeSession(r, id)
 	h.respond(w, r, http.StatusNoContent, nil, "", cookie, err)
 }
 
