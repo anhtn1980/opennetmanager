@@ -431,3 +431,29 @@ func (q *Queries) shareUser(ctx context.Context, id uuid.UUID) error {
 		WHERE id = $1 AND deleted_at IS NULL FOR SHARE`, id)
 	return err
 }
+
+// CompleteLogin serializes session issuance with password and status changes.
+// The callback may only use q for database work so that issuance and login
+// bookkeeping roll back together. Password verification runs before this call.
+func (s *Store) CompleteLogin(ctx context.Context, id uuid.UUID, verified PasswordHash, at time.Time, issue func(q *Queries) error) error {
+	return s.InTx(ctx, func(q *Queries, _ pgx.Tx) error {
+		user, err := q.lockUser(ctx, id, nil)
+		if err != nil {
+			return err
+		}
+		if user.Status != StatusActive || verified == "" {
+			return ErrNotFound
+		}
+		current, err := q.CredentialsByID(ctx, id)
+		if err != nil {
+			return err
+		}
+		if current.PasswordHash != verified {
+			return ErrNotFound
+		}
+		if err := q.RecordLoginSuccess(ctx, id, at); err != nil {
+			return err
+		}
+		return issue(q)
+	})
+}
