@@ -460,6 +460,11 @@ func buildAPI(d Deps, registry *Registry, problems *httpx.Problems, ready func(c
 			routes.match.Handle(pattern, http.NotFoundHandler())
 		}
 	}
+	for pattern := range stubs.routes {
+		if _, exists := routes.ops[pattern]; !exists {
+			return routes, fmt.Errorf("generated route %q is absent from the OpenAPI contract", pattern)
+		}
+	}
 	mounted := http.NewServeMux()
 	for _, group := range slices.Sorted(maps.Keys(registry.mounts)) {
 		allowed := groups[group]
