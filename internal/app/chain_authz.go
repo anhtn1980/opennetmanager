@@ -34,10 +34,10 @@ func newAuthorization(deps Deps) (Middleware, error) {
 				return
 			}
 			var subject *authz.Subject
-			if p, ok := requestPrincipal(r); ok {
+			if p, ok := AuthenticatedPrincipal(r); ok {
 				subject = &authz.Subject{
 					Roles: p.Roles, Scopes: p.Scopes, IsToken: p.IsToken,
-					SteppedUp: principalStepUpValid(p, time.Now()),
+					SteppedUp: PrincipalStepUpValid(p, time.Now()),
 				}
 			}
 			decision, err := table.Check(r.Context(), op.Pattern, subject, viewerExport)
