@@ -1,0 +1,1 @@
+- Added server-side session issuance, rotation, revocation and step-up expiry, plus bounded login backoff and a shared password verification limit. Failed login and throttle decisions emit audit records and metrics.
