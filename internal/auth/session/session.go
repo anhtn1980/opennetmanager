@@ -179,3 +179,38 @@ func (s *Service) Revoke(ctx context.Context, user uuid.UUID, publicID string) e
 func (s *Service) RevokeAll(ctx context.Context, user uuid.UUID) (int64, error) {
 	return s.store.RevokeSessions(ctx, user)
 }
+
+// List returns a page of active sessions in store order, using the last
+// returned session as the cursor. Expired rows do not consume page capacity.
+func (s *Service) List(ctx context.Context, user uuid.UUID, after *store.SessionPosition, limit int) ([]store.Session, error) {
+	idle, absolute, err := s.limits(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now().UTC()
+	if limit <= 0 {
+		limit = store.DefaultLimit
+	}
+	limit = min(limit, store.MaxLimit+1)
+	out := make([]store.Session, 0, limit)
+	for len(out) < limit {
+		page, err := s.store.ListSessions(ctx, user, now, after, limit)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range page {
+			if active(row, now, idle, absolute) {
+				out = append(out, row)
+				if len(out) == limit {
+					return out, nil
+				}
+			}
+		}
+		if len(page) < limit {
+			break
+		}
+		last := page[len(page)-1]
+		after = &store.SessionPosition{CreatedAt: last.CreatedAt, IDHash: last.IDHash}
+	}
+	return out, nil
+}
