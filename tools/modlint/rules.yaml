@@ -73,3 +73,11 @@ composition:
   internal/app/deps.go:
     - github.com/jackc/pgx/v5
     - github.com/jackc/pgx/v5/pgxpool
+  internal/app/chain_authn.go:
+    - internal/api/authn
+    - internal/api/httpx
+    - internal/auth/session
+    - internal/auth/store
+    - internal/auth/token
+  internal/app/chain_authz.go:
+    - internal/api/httpx
