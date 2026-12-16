@@ -44,21 +44,37 @@ func (l *LoginService) Login(ctx context.Context, username, password string, ip 
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return store.Session{}, nil, err
 	}
-	verify := l.verifier.Verify(ctx, password, string(credentials.PasswordHash))
-	if err := ctx.Err(); err != nil {
+	err = l.verifier.Admit(ctx, func(verify func(password, encoded string) error) error {
+		if l.limiter.RetryAfter(username, ip, l.sessions.now()) > 0 {
+			l.metrics.AuthThrottled.Inc()
+			return l.reject(ctx, store.User{}, ip, true)
+		}
+		verifyErr := verify(password, string(credentials.PasswordHash))
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if verifyErr != nil || credentials.PasswordHash == "" || credentials.User.Status != store.StatusActive {
+			return l.failed(ctx, credentials.User, username, ip)
+		}
+		return nil
+	})
+	if err != nil {
 		return store.Session{}, nil, err
 	}
-	if verify != nil || credentials.PasswordHash == "" || credentials.User.Status != store.StatusActive {
-		return store.Session{}, nil, l.failed(ctx, credentials.User, username, ip)
+
+	_, absolute, err := l.sessions.limits(ctx)
+	if err != nil {
+		return store.Session{}, nil, err
 	}
+	now := l.sessions.now().UTC()
 
 	var row store.Session
 	var cookie *http.Cookie
-	err = l.db.CompleteLogin(ctx, credentials.User.ID, credentials.PasswordHash, l.sessions.now().UTC(), func(q *store.Queries) error {
+	err = l.db.CompleteLogin(ctx, credentials.User.ID, credentials.PasswordHash, now, func(q *store.Queries) error {
 		sessions := *l.sessions
 		sessions.store = q
 		var issueErr error
-		row, cookie, issueErr = sessions.Issue(ctx, credentials.User.ID, ip, agent)
+		row, cookie, issueErr = sessions.issue(ctx, credentials.User.ID, ip, agent, now, absolute)
 		return issueErr
 	})
 	if errors.Is(err, store.ErrNotFound) {

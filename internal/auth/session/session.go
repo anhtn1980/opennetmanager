@@ -65,7 +65,10 @@ func (s *Service) Issue(ctx context.Context, user uuid.UUID, ip netip.Addr, agen
 	if err != nil {
 		return store.Session{}, nil, err
 	}
-	now := s.now().UTC()
+	return s.issue(ctx, user, ip, agent, s.now().UTC(), absolute)
+}
+
+func (s *Service) issue(ctx context.Context, user uuid.UUID, ip netip.Addr, agent string, now time.Time, absolute time.Duration) (store.Session, *http.Cookie, error) {
 	secret := rand.Text()
 	out, err := s.store.CreateSession(ctx, store.NewSession{
 		IDHash: store.Hash(secret), UserID: user, CreatedAt: now, ExpiresAt: now.Add(absolute),

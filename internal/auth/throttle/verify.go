@@ -16,28 +16,41 @@ type Hasher interface {
 // Create one per application and share it across login and step-up.
 type Verifier struct {
 	hasher Hasher
-	slots  chan struct{}
 }
 
 func NewVerifier(hasher Hasher) (*Verifier, error) {
 	if hasher == nil {
 		return nil, errors.New("password hasher is required")
 	}
-	return &Verifier{hasher: hasher, slots: make(chan struct{}, MaxConcurrentVerifications)}, nil
+	return &Verifier{hasher: hasher}, nil
 }
 
 // Verify uses dummy work for users without a local credential. A canceled
 // request can leave the queue without starting password verification.
 func (v *Verifier) Verify(ctx context.Context, password, encoded string) error {
+	return v.Admit(ctx, func(verify func(password, encoded string) error) error {
+		return verify(password, encoded)
+	})
+}
+
+var slots = make(chan struct{}, MaxConcurrentVerifications)
+
+// Admit holds a process-wide slot through verification and failure bookkeeping.
+// A caller can recheck throttling after admission and before deriving a key.
+func (v *Verifier) Admit(ctx context.Context, attempt func(verify func(password, encoded string) error) error) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case v.slots <- struct{}{}:
-		defer func() { <-v.slots }()
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	return attempt(v.verify)
+}
+
+func (v *Verifier) verify(password, encoded string) error {
 	if encoded == "" {
 		return v.hasher.VerifyUnknown(password)
 	}
