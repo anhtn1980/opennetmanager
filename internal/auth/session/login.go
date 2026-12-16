@@ -17,6 +17,8 @@ import (
 // the same public problem response for both.
 var ErrLoginFailed = errors.New("login failed")
 
+var errLoginThrottled = errors.New("login throttled")
+
 type LoginService struct {
 	sessions *Service
 	db       *store.Store
@@ -46,19 +48,25 @@ func (l *LoginService) Login(ctx context.Context, username, password string, ip 
 	}
 	err = l.verifier.Admit(ctx, func(verify func(password, encoded string) error) error {
 		if l.limiter.RetryAfter(username, ip, l.sessions.now()) > 0 {
-			l.metrics.AuthThrottled.Inc()
-			return l.reject(ctx, store.User{}, ip, true)
+			return errLoginThrottled
 		}
 		verifyErr := verify(password, string(credentials.PasswordHash))
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if verifyErr != nil || credentials.PasswordHash == "" || credentials.User.Status != store.StatusActive {
-			return l.failed(ctx, credentials.User, username, ip)
+			l.limiter.Failure(username, ip, l.sessions.now())
+			return ErrLoginFailed
 		}
 		return nil
 	})
-	if err != nil {
+	switch {
+	case errors.Is(err, errLoginThrottled):
+		l.metrics.AuthThrottled.Inc()
+		return store.Session{}, nil, l.reject(ctx, store.User{}, ip, true)
+	case errors.Is(err, ErrLoginFailed):
+		return store.Session{}, nil, l.failed(ctx, credentials.User, ip)
+	case err != nil:
 		return store.Session{}, nil, err
 	}
 
@@ -78,7 +86,8 @@ func (l *LoginService) Login(ctx context.Context, username, password string, ip 
 		return issueErr
 	})
 	if errors.Is(err, store.ErrNotFound) {
-		return store.Session{}, nil, l.failed(ctx, credentials.User, username, ip)
+		l.limiter.Failure(username, ip, l.sessions.now())
+		return store.Session{}, nil, l.failed(ctx, credentials.User, ip)
 	}
 	if err != nil {
 		return store.Session{}, nil, err
@@ -87,8 +96,7 @@ func (l *LoginService) Login(ctx context.Context, username, password string, ip 
 	return row, cookie, nil
 }
 
-func (l *LoginService) failed(ctx context.Context, user store.User, username string, ip netip.Addr) error {
-	l.limiter.Failure(username, ip, l.sessions.now())
+func (l *LoginService) failed(ctx context.Context, user store.User, ip netip.Addr) error {
 	l.metrics.AuthLoginFailures.Inc()
 	var bookkeeping error
 	if user.Username != "" {
