@@ -959,3 +959,35 @@ func TestMigrationDownAndUp(t *testing.T) {
 		t.Fatalf("re-applied %v, error %v", got, err)
 	}
 }
+
+func TestCompleteLogin(t *testing.T) {
+	ctx, _, s := start(t)
+	user := addUser(t, ctx, s, "login")
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	_ = must[int](t)(s.RecordLoginFailure(ctx, user.ID))
+	fail := errors.New("issuance failed")
+	wantErr(t, "rollback", s.CompleteLogin(ctx, user.ID, fakeHash, now, func(*store.Queries) error {
+		return fail
+	}), fail)
+	current := must[store.Credentials](t)(s.CredentialsByID(ctx, user.ID))
+	if current.FailedLogins != 1 || current.User.LastLoginAt != nil {
+		t.Fatal("failed issuance changed login bookkeeping")
+	}
+
+	replacement := fakeHash + "A"
+	_ = must[store.User](t)(s.SetPassword(ctx, user.ID, replacement))
+	wantErr(t, "stale credential", s.CompleteLogin(ctx, user.ID, fakeHash, now, func(*store.Queries) error {
+		t.Fatal("stale credential reached session issuance")
+		return nil
+	}), store.ErrNotFound)
+	digest := store.Hash("test session")
+	ok(t, s.CompleteLogin(ctx, user.ID, replacement, now, func(q *store.Queries) error {
+		_, err := q.CreateSession(ctx, store.NewSession{IDHash: digest, UserID: user.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour)})
+		return err
+	}))
+	_ = must[store.Session](t)(s.GetSession(ctx, digest, now))
+	current = must[store.Credentials](t)(s.CredentialsByID(ctx, user.ID))
+	if current.FailedLogins != 0 || current.User.LastLoginAt == nil || !current.User.LastLoginAt.Equal(now) {
+		t.Fatal("successful issuance did not update login bookkeeping")
+	}
+}
