@@ -70,6 +70,8 @@ stack() {
 	mkdir -p "$dir/initdb"
 	cp "$repo/deploy/compose/compose.yaml" "$repo/deploy/compose/bootstrap-secrets.sh" "$dir/"
 	cp "$repo/deploy/compose/initdb/10-onm-roles.sh" "$dir/initdb/"
+	mkdir -p "$dir/secrets"
+	cp "$repo/deploy/compose/secrets/.gitignore" "$dir/secrets/"
 	# Readable by the container users whatever the umask was (the backup
 	# step sets 077).
 	chmod 0755 "$dir" "$dir/initdb" "$dir/initdb/10-onm-roles.sh" "$dir/bootstrap-secrets.sh"
@@ -197,8 +199,9 @@ backup() {
 # A first run, then the runbook's own name: a second run must keep the first.
 first="$backup_dir/onm-20000101T000000Z"
 backup "$first"
-echo "+ name=\"\$backup_dir/onm-\$(date -u +%Y%m%dT%H%M%SZ)\""
-name="$backup_dir/onm-$(date -u +%Y%m%dT%H%M%SZ)"
+echo "+ name=\"\$backup_dir/onm-\$(date -u +%Y%m%dT%H%M%SZ)-\$\$\""
+name="$backup_dir/onm-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+[ ! -e "$name.dump" ] && [ ! -e "$name.dump.gpg" ] || fail "$name exists"
 backup "$name"
 [ -s "$first.dump.gpg" ] && [ -s "$first.dump.gpg.sha256" ] || fail "a second backup removed the first"
 set -- "$backup_dir"/onm-*.dump.gpg
@@ -241,9 +244,15 @@ run $compose down --volumes --remove-orphans
 if $sudo sh "$work/original/bootstrap-secrets.sh" >/dev/null 2>&1; then
 	fail "bootstrap-secrets.sh overwrote existing secrets"
 fi
-run $sudo mv "$work/original/secrets" "$work/original/secrets.before-restore"
+old=$work/secrets-before-restore
+run $sudo mv "$work/original/secrets" "$old"
+run $sudo mkdir -m 0700 "$work/original/secrets"
+run $sudo cp "$old/.gitignore" "$work/original/secrets/"
 $sudo sh "$work/original/bootstrap-secrets.sh" >/dev/null || fail "bootstrap after moving the old secrets aside"
-pass "same host: bootstrap works once the old secrets are moved aside"
+$sudo cmp -s "$repo/deploy/compose/secrets/.gitignore" "$work/original/secrets/.gitignore" ||
+	fail "the new secrets directory lost its .gitignore"
+pass "same host: bootstrap works once the old secrets are moved aside, .gitignore kept"
+$sudo rm -rf "$old"
 $sudo rm -rf "$work/original"
 pass "the original stack, its volumes and its secrets are gone"
 

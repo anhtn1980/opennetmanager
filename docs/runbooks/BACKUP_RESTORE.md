@@ -11,7 +11,7 @@ A backup has two parts, and they are kept apart:
 
 | Part | What it holds | Where it goes |
 |---|---|---|
-| Database archive `onm-<time>.dump.gpg` and its checksum `onm-<time>.dump.gpg.sha256` | Everything in PostgreSQL: users, roles, settings, audit records, and the vault entries, whose secrets are encrypted under the master key. A `pg_dump` custom-format archive, encrypted with a **backup passphrase**. | The backup share. |
+| Database archive `onm-<time>-<pid>.dump.gpg` and its checksum `onm-<time>-<pid>.dump.gpg.sha256` | Everything in PostgreSQL: users, roles, settings, audit records, and the vault entries, whose secrets are encrypted under the master key. A `pg_dump` custom-format archive, encrypted with a **backup passphrase**. | The backup share. |
 | Master key `onm-master-key` | `deploy/compose/secrets/master_key`, the key that decrypts the vault. | Somewhere else: offline media in a safe, or a password manager. **Never on the same share as the archive.** |
 
 The backup passphrase is not the master key and is not stored with either part (keep it in the password manager). Someone who gets the archive alone cannot read it; someone who gets the archive and its passphrase can read the database but not the stored device credentials; only the master key opens those (SEC-066).
@@ -43,10 +43,11 @@ passphrase_file=$HOME/.onm-backup-passphrase   # mode 0600; the passphrase also 
    mkdir -p "$backup_dir" "$key_dir"
    ```
 
-2. Name this backup after the time it starts, so that each run writes new files and older archives stay:
+2. Name this backup after the time it starts and the shell's process id, so that each run, even two started in the same second, writes new files and older archives stay. Stop if the name is taken, before any plain dump is written:
 
    ```sh
-   name="$backup_dir/onm-$(date -u +%Y%m%dT%H%M%SZ)"
+   name="$backup_dir/onm-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+   [ ! -e "$name.dump" ] && [ ! -e "$name.dump.gpg" ] || { echo "$name exists" >&2; exit 1; }
    ```
 
 3. Dump the database. The server keeps running; `pg_dump` takes a consistent snapshot.
@@ -83,10 +84,13 @@ These steps rebuild the deployment on a new host, or on the same host after `doc
 
 1. Install the same version as the archive (INSTALL.md, steps 1 to 3: get the source, `make image`, `sudo deploy/compose/bootstrap-secrets.sh`). Do **not** start the stack yet: a server that starts on an empty database runs first-run setup and writes a new key-check entry.
 
-   On the same host, `deploy/compose/secrets/` still holds the old files, and `bootstrap-secrets.sh` refuses to overwrite any of them. Move them aside first, and delete them only after the checks under Verify have passed:
+   On the same host, `deploy/compose/secrets/` still holds the old files, and `bootstrap-secrets.sh` refuses to overwrite any of them. Move them out of the source tree first, keep the directory's `.gitignore` so that Git never picks up the new secrets, and delete the old files only after the checks under Verify have passed:
 
    ```sh
-   sudo mv deploy/compose/secrets deploy/compose/secrets.before-restore
+   old=/root/onm-secrets-before-restore-$(date -u +%Y%m%dT%H%M%SZ)
+   sudo mv deploy/compose/secrets "$old"
+   sudo mkdir -m 0700 deploy/compose/secrets
+   sudo cp "$old/.gitignore" deploy/compose/secrets/
    sudo deploy/compose/bootstrap-secrets.sh
    ```
 
