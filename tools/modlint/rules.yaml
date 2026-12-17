@@ -93,3 +93,5 @@ composition:
   internal/app/mount_system.go:
     - internal/api/handlers/system
     - internal/api/httpx
+  cmd/onm-server/cmd_vault.go:
+    - internal/vault/store
