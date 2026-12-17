@@ -37,14 +37,18 @@ const columns = `id, job_id, site_id, collector_id, kind, status, priority, run_
 	max_attempts, lease_owner, lease_expires_at, started_at, finished_at, params, progress, stats,
 	error, requested_by, correlation_id, dedupe_key, cancel_requested_at, created_at, updated_at`
 
-func scan(row pgx.CollectableRow) (scheduler.Run, error) {
+func scan(row pgx.CollectableRow) (scheduler.Run, error) { return scanWith(row) }
+
+// scanWith scans a run and then extra trailing columns.
+func scanWith(row pgx.CollectableRow, extra ...any) (scheduler.Run, error) {
 	var r scheduler.Run
 	var kind, status string
 	var params, progress, stats []byte
-	err := row.Scan(&r.ID, &r.JobID, &r.SiteID, &r.CollectorID, &kind, &status, &r.Priority, &r.RunAfter,
+	dest := []any{&r.ID, &r.JobID, &r.SiteID, &r.CollectorID, &kind, &status, &r.Priority, &r.RunAfter,
 		&r.Attempt, &r.MaxAttempts, &r.LeaseOwner, &r.LeaseExpiresAt, &r.StartedAt, &r.FinishedAt,
 		&params, &progress, &stats, &r.Error, &r.RequestedBy, &r.CorrelationID, &r.DedupeKey,
-		&r.CancelRequestedAt, &r.CreatedAt, &r.UpdatedAt)
+		&r.CancelRequestedAt, &r.CreatedAt, &r.UpdatedAt}
+	err := row.Scan(append(dest, extra...)...)
 	r.Kind, r.Status = scheduler.Kind(kind), scheduler.Status(status)
 	r.Params, r.Progress, r.Stats = params, progress, stats
 	return r, err
@@ -241,8 +245,23 @@ func (s *Store) RequeueExpired(ctx context.Context) (int64, error) {
 // request, scheduler.ErrFinished for a run that has already ended and
 // scheduler.ErrNotFound for an unknown run.
 func (s *Store) RequestCancel(ctx context.Context, id uuid.UUID) (scheduler.Status, error) {
+	return requestCancel(ctx, s.pool, id)
+}
+
+// RequestCancelTx is RequestCancel inside the caller's transaction, so an
+// audit record written in tx commits with the request.
+func (s *Store) RequestCancelTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (scheduler.Status, error) {
+	return requestCancel(ctx, tx, id)
+}
+
+// querier is a pool or a transaction.
+type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func requestCancel(ctx context.Context, q querier, id uuid.UUID) (scheduler.Status, error) {
 	var status string
-	err := s.pool.QueryRow(ctx, `UPDATE onm.job_run SET
+	err := q.QueryRow(ctx, `UPDATE onm.job_run SET
 			cancel_requested_at = coalesce(cancel_requested_at, now()),
 			status = CASE WHEN status = 'queued' THEN 'cancelled' ELSE status END,
 			finished_at = CASE WHEN status = 'queued' THEN now() ELSE finished_at END,
@@ -250,8 +269,12 @@ func (s *Store) RequestCancel(ctx context.Context, id uuid.UUID) (scheduler.Stat
 		WHERE id = $1 AND status IN ('queued', 'running')
 		RETURNING status`, id).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
-		if _, gerr := s.Get(ctx, id); gerr != nil {
-			return "", gerr
+		var exists bool
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM onm.job_run WHERE id = $1)`, id).Scan(&exists); err != nil {
+			return "", wrap(err)
+		}
+		if !exists {
+			return "", scheduler.ErrNotFound
 		}
 		return "", scheduler.ErrFinished
 	}
@@ -259,6 +282,12 @@ func (s *Store) RequestCancel(ctx context.Context, id uuid.UUID) (scheduler.Stat
 		return "", wrap(err)
 	}
 	return scheduler.Status(status), nil
+}
+
+// InTx runs fn in a transaction on the store's pool and commits when fn
+// returns nil.
+func (s *Store) InTx(ctx context.Context, fn func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, s.pool, fn)
 }
 
 // IsCancelRequested reports whether a cancel has been requested for the run.

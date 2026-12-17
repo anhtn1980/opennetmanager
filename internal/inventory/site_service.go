@@ -66,38 +66,38 @@ func (s *Service) ListSites(ctx context.Context, q PageQuery) (Page[Site], error
 
 // CreateSite creates a site. Every check must pass.
 func (s *Service) CreateSite(ctx context.Context, in NewSite, checks ...CreateCheck) (Site, error) {
-	site := Site{Slug: in.Slug, Name: in.Name, Timezone: in.Timezone, Address: in.Address, Attributes: in.Attributes}
-	if site.Timezone == "" {
-		site.Timezone = "UTC"
-	}
-	if len(site.Attributes) == 0 {
-		site.Attributes = json.RawMessage(`{}`)
-	}
-	if err := validateSite(site); err != nil {
+	if _, err := newSite(in); err != nil {
 		return Site{}, err
 	}
-	id, err := uuid.NewV7()
-	if err != nil {
-		return Site{}, fmt.Errorf("site id: %w", err)
-	}
-	site.ID = id
-	err = s.repo.InTx(ctx, func(tx Tx) error {
-		n, err := tx.CountSitesForCreate(ctx)
-		if err != nil {
-			return err
-		}
-		for _, check := range checks {
-			if err := check(n); err != nil {
-				return err
-			}
-		}
-		site, err = tx.InsertSite(ctx, site)
+	var out Site
+	err := s.repo.InTx(ctx, func(tx Tx) error {
+		var err error
+		out, err = CreateSiteIn(ctx, tx, in, checks...)
 		return err
 	})
 	if err != nil {
 		return Site{}, err
 	}
-	return site, nil
+	return out, nil
+}
+
+// CreateSiteIn is CreateSite inside tx, for a caller that writes more, such as
+// an audit record, in the same transaction.
+func CreateSiteIn(ctx context.Context, tx Tx, in NewSite, checks ...CreateCheck) (Site, error) {
+	site, err := newSite(in)
+	if err != nil {
+		return Site{}, err
+	}
+	n, err := tx.CountSitesForCreate(ctx)
+	if err != nil {
+		return Site{}, err
+	}
+	for _, check := range checks {
+		if err := check(n); err != nil {
+			return Site{}, err
+		}
+	}
+	return tx.InsertSite(ctx, site)
 }
 
 // UpdateSite changes an active site.
@@ -145,23 +145,29 @@ func UpdateSiteIn(ctx context.Context, tx Tx, id uuid.UUID, c SiteChanges, condi
 // users, and no active locations.
 func (s *Service) DeleteSite(ctx context.Context, id uuid.UUID, conditions ...SitePrecondition) error {
 	return s.repo.InTx(ctx, func(tx Tx) error {
-		site, err := tx.LockSite(ctx, id, true)
-		if err != nil {
-			return err
-		}
-		for _, condition := range conditions {
-			if err := condition(site); err != nil {
-				return err
-			}
-		}
-		if used, err := tx.SiteInUse(ctx, id); err != nil || used {
-			return orElse(err, ErrSiteInUse)
-		}
-		if has, err := tx.SiteHasLocations(ctx, id); err != nil || has {
-			return orElse(err, ErrHasLocations)
-		}
-		return tx.DeleteSite(ctx, id)
+		_, err := DeleteSiteIn(ctx, tx, id, conditions...)
+		return err
 	})
+}
+
+// DeleteSiteIn is DeleteSite inside tx. It returns the site as it was.
+func DeleteSiteIn(ctx context.Context, tx Tx, id uuid.UUID, conditions ...SitePrecondition) (Site, error) {
+	site, err := tx.LockSite(ctx, id, true)
+	if err != nil {
+		return Site{}, err
+	}
+	for _, condition := range conditions {
+		if err := condition(site); err != nil {
+			return Site{}, err
+		}
+	}
+	if used, err := tx.SiteInUse(ctx, id); err != nil || used {
+		return Site{}, orElse(err, ErrSiteInUse)
+	}
+	if has, err := tx.SiteHasLocations(ctx, id); err != nil || has {
+		return Site{}, orElse(err, ErrHasLocations)
+	}
+	return site, tx.DeleteSite(ctx, id)
 }
 
 // GetLocation returns an active location.
@@ -190,39 +196,58 @@ func (s *Service) ListLocations(ctx context.Context, q LocationQuery) (Page[Loca
 
 // CreateLocation creates a location in an active site.
 func (s *Service) CreateLocation(ctx context.Context, in NewLocation) (Location, error) {
-	l := Location{SiteID: in.SiteID, ParentID: in.ParentID, Name: in.Name, Kind: in.Kind}
-	if err := validateLocation(l); err != nil {
+	if _, err := newLocation(in); err != nil {
 		return Location{}, err
 	}
-	id, err := uuid.NewV7()
-	if err != nil {
-		return Location{}, fmt.Errorf("location id: %w", err)
-	}
-	l.ID = id
-	err = s.repo.InTx(ctx, func(tx Tx) error {
-		if _, err := tx.LockSite(ctx, l.SiteID, false); err != nil {
-			return replaceNotFound(err, ErrSiteNotFound)
-		}
-		if err := checkParent(ctx, tx, l); err != nil {
-			return err
-		}
-		if _, err := tx.InsertLocation(ctx, l); err != nil {
-			return err
-		}
-		l, err = checkPaths(ctx, tx, l.ID)
+	var out Location
+	err := s.repo.InTx(ctx, func(tx Tx) error {
+		var err error
+		out, err = CreateLocationIn(ctx, tx, in)
 		return err
 	})
 	if err != nil {
 		return Location{}, err
 	}
-	return l, nil
+	return out, nil
+}
+
+// CreateLocationIn is CreateLocation inside tx.
+func CreateLocationIn(ctx context.Context, tx Tx, in NewLocation) (Location, error) {
+	l, err := newLocation(in)
+	if err != nil {
+		return Location{}, err
+	}
+	if _, err := tx.LockSite(ctx, l.SiteID, false); err != nil {
+		return Location{}, replaceNotFound(err, ErrSiteNotFound)
+	}
+	if err := checkParent(ctx, tx, l); err != nil {
+		return Location{}, err
+	}
+	if _, err := tx.InsertLocation(ctx, l); err != nil {
+		return Location{}, err
+	}
+	return checkPaths(ctx, tx, l.ID)
 }
 
 // UpdateLocation renames, retypes or moves an active location. A rename or a
 // move also gives everything below it a new version, because their paths change.
 func (s *Service) UpdateLocation(ctx context.Context, id uuid.UUID, c LocationChanges, conditions ...LocationPrecondition) (Location, error) {
 	var out Location
-	err := s.withLocation(ctx, id, conditions, func(tx Tx, l Location) error {
+	err := s.repo.InTx(ctx, func(tx Tx) error {
+		var err error
+		out, err = UpdateLocationIn(ctx, tx, id, c, conditions...)
+		return err
+	})
+	if err != nil {
+		return Location{}, err
+	}
+	return out, nil
+}
+
+// UpdateLocationIn is UpdateLocation inside tx.
+func UpdateLocationIn(ctx context.Context, tx Tx, id uuid.UUID, c LocationChanges, conditions ...LocationPrecondition) (Location, error) {
+	var out Location
+	err := withLocation(ctx, tx, id, conditions, func(l Location) error {
 		before := l
 		set(&l.Name, c.Name)
 		set(&l.Kind, c.Kind)
@@ -253,44 +278,85 @@ func (s *Service) UpdateLocation(ctx context.Context, id uuid.UUID, c LocationCh
 		out, err = checkPaths(ctx, tx, l.ID)
 		return err
 	})
-	if err != nil {
-		return Location{}, err
-	}
-	return out, nil
+	return out, err
 }
 
 // DeleteLocation soft-deletes a location without active children.
 func (s *Service) DeleteLocation(ctx context.Context, id uuid.UUID, conditions ...LocationPrecondition) error {
-	return s.withLocation(ctx, id, conditions, func(tx Tx, _ Location) error {
-		if has, err := tx.LocationHasChildren(ctx, id); err != nil || has {
-			return orElse(err, ErrHasChildren)
-		}
-		return tx.DeleteLocation(ctx, id)
+	return s.repo.InTx(ctx, func(tx Tx) error {
+		_, err := DeleteLocationIn(ctx, tx, id, conditions...)
+		return err
 	})
 }
 
-// withLocation runs write in a transaction that holds the lock of the
-// location's site, so that the tree does not change under it.
-func (s *Service) withLocation(ctx context.Context, id uuid.UUID, conditions []LocationPrecondition, write func(Tx, Location) error) error {
-	return s.repo.InTx(ctx, func(tx Tx) error {
-		l, err := tx.GetLocation(ctx, id)
-		if err != nil {
-			return err
+// DeleteLocationIn is DeleteLocation inside tx. It returns the location as it
+// was.
+func DeleteLocationIn(ctx context.Context, tx Tx, id uuid.UUID, conditions ...LocationPrecondition) (Location, error) {
+	var out Location
+	err := withLocation(ctx, tx, id, conditions, func(l Location) error {
+		if has, err := tx.LocationHasChildren(ctx, id); err != nil || has {
+			return orElse(err, ErrHasChildren)
 		}
-		if _, err := tx.LockSite(ctx, l.SiteID, false); err != nil {
-			return err
-		}
-		// Read again: it may have changed while this waited for the lock.
-		if l, err = tx.GetLocation(ctx, id); err != nil {
-			return err
-		}
-		for _, condition := range conditions {
-			if err := condition(l); err != nil {
-				return err
-			}
-		}
-		return write(tx, l)
+		out = l
+		return tx.DeleteLocation(ctx, id)
 	})
+	return out, err
+}
+
+// newSite validates in and gives the site a new id.
+func newSite(in NewSite) (Site, error) {
+	site := Site{Slug: in.Slug, Name: in.Name, Timezone: in.Timezone, Address: in.Address, Attributes: in.Attributes}
+	if site.Timezone == "" {
+		site.Timezone = "UTC"
+	}
+	if len(site.Attributes) == 0 {
+		site.Attributes = json.RawMessage(`{}`)
+	}
+	if err := validateSite(site); err != nil {
+		return Site{}, err
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return Site{}, fmt.Errorf("site id: %w", err)
+	}
+	site.ID = id
+	return site, nil
+}
+
+// newLocation validates in and gives the location a new id.
+func newLocation(in NewLocation) (Location, error) {
+	l := Location{SiteID: in.SiteID, ParentID: in.ParentID, Name: in.Name, Kind: in.Kind}
+	if err := validateLocation(l); err != nil {
+		return Location{}, err
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return Location{}, fmt.Errorf("location id: %w", err)
+	}
+	l.ID = id
+	return l, nil
+}
+
+// withLocation runs write while tx holds the lock of the location's site, so
+// that the tree does not change under it.
+func withLocation(ctx context.Context, tx Tx, id uuid.UUID, conditions []LocationPrecondition, write func(Location) error) error {
+	l, err := tx.GetLocation(ctx, id)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.LockSite(ctx, l.SiteID, false); err != nil {
+		return err
+	}
+	// Read again: it may have changed while this waited for the lock.
+	if l, err = tx.GetLocation(ctx, id); err != nil {
+		return err
+	}
+	for _, condition := range conditions {
+		if err := condition(l); err != nil {
+			return err
+		}
+	}
+	return write(l)
 }
 
 // checkParent enforces that the parent is active and in the same site
