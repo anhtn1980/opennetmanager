@@ -81,6 +81,10 @@ composition:
     - internal/auth/token
   internal/app/chain_authz.go:
     - internal/api/httpx
+  internal/app/chain_idempotency.go:
+    - internal/api/httpx
+    - internal/api/idempotency
+    - internal/api/idempotency/store
   internal/app/mount_auth.go:
     - internal/api/authn
     - internal/api/handlers/auth
