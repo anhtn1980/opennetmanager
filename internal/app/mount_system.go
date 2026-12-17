@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,17 +32,6 @@ func mountSystem(mux Mux, d Deps) {
 		panic(err)
 	}
 	apiVersion := doc.Info.Version
-	// The HTTPS server loads this file after the routes are mounted, so the
-	// fingerprint is read on first use. It is the operator certificate when
-	// one is configured, otherwise the generated one below the data directory.
-	certFile := d.Config.TLS.CertFile
-	if certFile == "" {
-		certFile = filepath.Join(d.Config.DataDir, "tls", "server.crt")
-	}
-	var fingerprint struct {
-		once  sync.Once
-		value *string
-	}
 	info := func(r *http.Request) (api.SystemInfo, error) {
 		entry, err := d.Settings.GetSystem(r.Context(), settings.InstanceID)
 		if err != nil {
@@ -58,17 +45,16 @@ func mountSystem(mux Mux, d Deps) {
 		if err != nil {
 			return api.SystemInfo{}, fmt.Errorf("instance id: %w", err)
 		}
-		fingerprint.once.Do(func() {
-			value, err := handler.CertificateFingerprint(certFile)
-			if err != nil {
-				d.Logger.Warn("TLS certificate fingerprint unavailable for system info", "error", err)
-				return
+		// The fingerprint is the one the HTTPS server loaded and presents.
+		var fingerprint *string
+		if d.TLSFingerprint != nil {
+			if value := d.TLSFingerprint(); value != "" {
+				fingerprint = &value
 			}
-			fingerprint.value = &value
-		})
+		}
 		return api.SystemInfo{
 			Version: version.Version, ApiVersion: apiVersion, InstanceId: id,
-			TlsCertificateSha256: fingerprint.value, ServerTime: time.Now().UTC(), Features: systemFeatures,
+			TlsCertificateSha256: fingerprint, ServerTime: time.Now().UTC(), Features: systemFeatures,
 		}, nil
 	}
 	handler.Mount(mux, handler.Handler{Info: info, Problems: problems})

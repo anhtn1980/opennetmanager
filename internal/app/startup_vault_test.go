@@ -5,9 +5,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"github.com/anhtn1980/opennetmanager/internal/audit"
 	"github.com/anhtn1980/opennetmanager/internal/platform/config"
+	"github.com/anhtn1980/opennetmanager/internal/vault"
 )
 
 func TestVaultStartupCheck(t *testing.T) {
@@ -41,5 +44,39 @@ func TestVaultStartupCheck(t *testing.T) {
 		if err := checkVaultKey(context.Background(), deps(mk)); err == nil {
 			t.Errorf("%s accepted", name)
 		}
+	}
+}
+
+type canaryRepo struct {
+	vault.Repository
+	entries []vault.Entry
+}
+
+func (c *canaryRepo) HasPurpose(_ context.Context, p vault.Purpose) (bool, error) {
+	return slices.ContainsFunc(c.entries, func(e vault.Entry) bool { return e.Purpose == p }), nil
+}
+
+func (c *canaryRepo) Insert(_ context.Context, e vault.Entry) error {
+	c.entries = append(c.entries, e)
+	return nil
+}
+
+type discardAudit struct{}
+
+func (discardAudit) Write(context.Context, ...audit.Record) error { return nil }
+
+func TestVaultCanary(t *testing.T) {
+	key, err := vault.DeriveKey(bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &canaryRepo{}
+	for range 2 {
+		if err := ensureVaultCanary(context.Background(), repo, discardAudit{}, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(repo.entries) != 1 || repo.entries[0].Purpose != vault.PurposeSystemCanary {
+		t.Errorf("entries = %+v", repo.entries)
 	}
 }

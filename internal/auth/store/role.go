@@ -100,8 +100,9 @@ func (q *Queries) ReplaceRoles(ctx context.Context, userID uuid.UUID, roles []Ro
 // adminChanges serialises the changes that may leave no administrator.
 const adminChanges = `SELECT pg_advisory_xact_lock(hashtextextended('onm.user_role/admin', 0))`
 
-// CountActiveAdmins returns the number of active users with the administrator
-// role in any site, and makes other transactions that call it wait until this
+// CountActiveAdmins returns the number of active users with the global
+// administrator role (an assignment with no site, the only one that grants
+// user.manage), and makes other transactions that call it wait until this
 // one ends. Call it inside InTx: after the change that may remove an
 // administrator, return an error if the result is 0 (SPEC-005 last-admin), and
 // call it once before that change as well, so that the lock comes first.
@@ -111,7 +112,7 @@ func (q *Queries) CountActiveAdmins(ctx context.Context) (int, error) {
 	}
 	return one(ctx, q, pgx.RowTo[int], `SELECT count(*)::int FROM onm.app_user u
 		WHERE u.deleted_at IS NULL AND u.status = 'active'
-		  AND EXISTS (SELECT 1 FROM onm.user_role r WHERE r.user_id = u.id AND r.role_key = $1)`, RoleAdmin)
+		  AND EXISTS (SELECT 1 FROM onm.user_role r WHERE r.user_id = u.id AND r.role_key = $1 AND r.site_id IS NULL)`, RoleAdmin)
 }
 
 // SiteInUse reports whether a user that is not deleted has a role in the site.

@@ -4,7 +4,7 @@
   "username": "Username",
   "version": "Server version",
   "fingerprint": "TLS certificate fingerprint (SHA-256)",
-  "noFingerprint": "Not reported: this server is not serving TLS itself.",
+  "noFingerprint": "Not available: the server did not report the fingerprint of its TLS certificate.",
   "infoFailedTitle": "Server details are unavailable",
   "infoFailedBody": "The server version and certificate could not be loaded."
 }

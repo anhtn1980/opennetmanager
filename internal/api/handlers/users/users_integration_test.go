@@ -200,6 +200,9 @@ func TestUsersVertical(t *testing.T) {
 
 	weak := strings.Replace(create, aliceSecret, "alice-is-here-2024", 1)
 	expect(t, c.do(call{method: http.MethodPost, path: "/api/v1/users", body: weak, cookie: admin}), http.StatusUnprocessableEntity, "password-policy")
+	// A repeated role assignment is a validation error, not a database error.
+	twice := strings.Replace(create, `{"role":"viewer","site_id":null}`, `{"role":"viewer","site_id":null},{"role":"viewer","site_id":null}`, 1)
+	expect(t, c.do(call{method: http.MethodPost, path: "/api/v1/users", body: twice, cookie: admin}), http.StatusUnprocessableEntity, "validation-failed")
 	w = c.do(call{method: http.MethodPost, path: "/api/v1/users", body: create, cookie: admin})
 	expect(t, w, http.StatusCreated, "")
 	var alice struct {

@@ -131,6 +131,12 @@ func (q *Queries) GetToken(ctx context.Context, id uuid.UUID) (Token, error) {
 	return one(ctx, q, scanToken, selectToken+` WHERE t.id = $1`, id)
 }
 
+// LockToken is GetToken that also locks the token's row until the transaction
+// ends, so that two transactions that read and then change it take turns.
+func (q *Queries) LockToken(ctx context.Context, id uuid.UUID) (Token, error) {
+	return one(ctx, q, scanToken, selectToken+` WHERE t.id = $1 FOR UPDATE OF t`, id)
+}
+
 // ListTokens returns up to a page of tokens.
 func (q *Queries) ListTokens(ctx context.Context, p TokenQuery) ([]Token, error) {
 	sql, args := selectToken+` WHERE true`, []any{}

@@ -95,6 +95,8 @@ func TestFindings(t *testing.T) {
 		{"Cisco notation MAC", "expected/inventory.read.json", "[]", `["001b.213a.4f5e"]`, "MAC 001b.213a.4f5e"},
 		{"real MAC value", rec, "", "1.3.6.1.4.1.32473.9.1|4x|" + realMACHex + "\n", "MAC 00:1b:21:3a:4f:5e"},
 		{"address in ARP index", rec, "", "1.3.6.1.2.1.4.35.1.4.21.1.4.10.1.2.3|4x|024f4e200001\n", "index address 10.1.2.3"},
+		{"address in atTable index", rec, "", "1.3.6.1.2.1.3.1.1.2.3.1.10.1.2.3|4x|024f4e200001\n", "index address 10.1.2.3"},
+		{"address in atTable index without its tag", rec, "", "1.3.6.1.2.1.3.1.1.2.3.10.1.2.3|4x|024f4e200001\n", "index address 10.1.2.3"},
 		{"address in ipAddrTable index", rec, "", "1.3.6.1.2.1.4.20.1.2.172.16.0.1|2|1\n", "index address 172.16.0.1"},
 		{"MAC in FDB index", rec, "", "1.3.6.1.2.1.17.7.1.2.2.1.2.10.0.27.33.58.79.94|2|1\n", "index MAC 00:1b:21:3a:4f:5e"},
 		{"real domain", rec, "|access-001.lab.example.net\n", "|switch.corp-example.com\n", "host name switch.corp-example.com"},
@@ -167,5 +169,19 @@ func TestDuplicateAddressInSet(t *testing.T) {
 	}
 	if len(findings) != 1 || !strings.Contains(findings[0].Msg, "already used") {
 		t.Fatalf("findings %v", findings)
+	}
+}
+
+// atTable indexes take the address with or without the NetworkAddress tag.
+func TestATTableIndex(t *testing.T) {
+	for _, oid := range []string{"1.3.6.1.2.1.3.1.1.2.3.1.192.0.2.1", "1.3.6.1.2.1.3.1.1.2.3.192.0.2.1"} {
+		if got := checkIndex(oid); len(got) > 0 {
+			t.Errorf("%s: %v", oid, got)
+		}
+	}
+	for _, oid := range []string{"1.3.6.1.2.1.3.1.1.2.3.1.10.1.2.3", "1.3.6.1.2.1.3.1.1.2.3.10.1.2.3"} {
+		if got := checkIndex(oid); len(got) != 1 || !strings.Contains(got[0], "10.1.2.3") {
+			t.Errorf("%s: %v", oid, got)
+		}
 	}
 }

@@ -213,7 +213,9 @@ func (t *tokensOperations) createOwn(r *http.Request, body api.ApiTokenCreate) (
 func (t *tokensOperations) revoke(r *http.Request, id openapi.UUID, owner *uuid.UUID) error {
 	ctx := r.Context()
 	err := t.db.InTx(ctx, func(q *store.Queries, tx pgx.Tx) error {
-		row, err := q.GetToken(ctx, id)
+		// The lock makes a concurrent revoke wait and then see revoked_at, so
+		// that only one of them writes token.revoked.
+		row, err := q.LockToken(ctx, id)
 		if err != nil {
 			return err
 		}

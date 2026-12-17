@@ -1,4 +1,4 @@
-// Package store is the PostgreSQL repository of the vault (migration 0005).
+// Package store is the PostgreSQL repository of the vault (migrations 0005 and 0009).
 // It moves key material and metadata only; it never sees a plaintext.
 package store
 
@@ -61,6 +61,16 @@ func (s *Store) Get(ctx context.Context, id uuid.UUID) (vault.Entry, error) {
 		return vault.Entry{}, wrap(err)
 	}
 	return e, nil
+}
+
+// HasPurpose reports whether any entry has the purpose.
+func (s *Store) HasPurpose(ctx context.Context, purpose vault.Purpose) (bool, error) {
+	var found bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM onm.vault_entry WHERE purpose = $1)`, string(purpose)).Scan(&found)
+	if err != nil {
+		return false, wrap(err)
+	}
+	return found, nil
 }
 
 // List returns up to limit entries with an id greater than after, by id.

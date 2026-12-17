@@ -103,6 +103,9 @@ var (
 	ErrFinished = errors.New("job run already finished")
 	// ErrSecretInParams: parameters must reference credentials by id only.
 	ErrSecretInParams = errors.New("job parameters must reference credentials by id, not contain secrets")
+	// ErrSiteMismatch: the collector, or the job definition, is not at the
+	// run's site (SPEC-001 §3.4).
+	ErrSiteMismatch = errors.New("the collector and job definition must belong to the run's site")
 )
 
 // Run is one job run.
@@ -184,7 +187,8 @@ func (r NewRun) Normalize() (NewRun, error) {
 }
 
 // CheckParams returns ErrSecretInParams when params holds a value under a
-// secret-looking key or a string that redaction would change, and an error
+// secret-looking key or a string that redaction would change, device CLI
+// credentials included ("snmpwalk -c x", "enable secret 5 x"), and an error
 // when params is not a JSON object. Credential ids ("credential_id") are fine.
 func CheckParams(params json.RawMessage) error {
 	var v any
@@ -227,15 +231,16 @@ func hasSecret(v any, depth int) bool {
 			}
 		}
 	case string:
-		return redact.String(t) != t
+		return redact.String(t) != t || redactCLI(t) != t
 	}
 	return false
 }
 
-// ErrorText returns the text stored as a run's error: redacted, then cut to
+// ErrorText returns the text stored as a run's error: redacted, device CLI
+// credentials included, then cut to
 // MaxErrorLength characters without splitting a character.
 func ErrorText(s string) string {
-	s = strings.ToValidUTF8(redact.String(s), "\uFFFD")
+	s = strings.ToValidUTF8(redactCLI(redact.String(s)), "\uFFFD")
 	if utf8.RuneCountInString(s) <= MaxErrorLength {
 		return s
 	}

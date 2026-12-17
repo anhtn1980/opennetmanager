@@ -60,14 +60,22 @@ func TestVaultVerify(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if code, out, _ := run(key(1)); code != 0 || !strings.Contains(out, "Vault entries: 2; decrypted 2; failed 0") {
+	if code, out, _ := run(key(1)); code != 0 || !strings.Contains(out, "Vault entries: 2; decrypted 2; failed 0") ||
+		!strings.Contains(out, "No key-check entry") {
 		t.Errorf("matching key: %d %q", code, out)
 	}
-	if code, out, errOut := run(key(2)); code != 1 || !strings.Contains(out, "failed 2") || !strings.Contains(errOut, "do not decrypt") {
+	if _, err := svc.StoreCanary(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := run(key(1)); code != 0 || !strings.Contains(out, "Vault entries: 3; decrypted 3; failed 0") ||
+		strings.Contains(out, "No key-check entry") {
+		t.Errorf("matching key with key check: %d %q", code, out)
+	}
+	if code, out, errOut := run(key(2)); code != 1 || !strings.Contains(out, "failed 3") || !strings.Contains(errOut, "do not decrypt") {
 		t.Errorf("other key: %d %q %q", code, out, errOut)
 	}
 	var n int
-	if err := d.App.QueryRow(ctx, `SELECT count(*) FROM onm.audit_record WHERE action = 'vault.verify'`).Scan(&n); err != nil || n != 3 {
+	if err := d.App.QueryRow(ctx, `SELECT count(*) FROM onm.audit_record WHERE action = 'vault.verify'`).Scan(&n); err != nil || n != 4 {
 		t.Errorf("vault.verify records = %d, %v", n, err)
 	}
 }

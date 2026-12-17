@@ -26,6 +26,9 @@ type Entry struct {
 	RequestHash []byte
 	Status      int
 	Response    []byte // nil when the response had no body
+	// ClaimedAt identifies the claim when Begin claimed the row; Finish and
+	// Abandon change the row only while it still holds this claim.
+	ClaimedAt time.Time
 }
 
 // Store reads and writes onm.api_idempotency.
@@ -55,8 +58,9 @@ func New(db DB, opts Options) *Store {
 
 // Begin claims (principal, key) for a new request with the given hash. It
 // returns claimed true when the caller now owns the row and must run the
-// request, and otherwise the row that is already there. An expired row, or a
-// row left in flight for longer than the lease (a crash), is taken over.
+// request, and otherwise the row that is already there. An expired row is
+// taken over, and so is a row left in flight for longer than the lease (a
+// crash), but only by the same request: another request sees a mismatch.
 func (s *Store) Begin(ctx context.Context, principal, key string, hash []byte, now time.Time) (Entry, bool, error) {
 	// A row can disappear between the two statements when its request had
 	// nothing to keep; the claim is then tried again.
@@ -72,18 +76,21 @@ func (s *Store) Begin(ctx context.Context, principal, key string, hash []byte, n
 var errGone = errors.New("idempotency: row deleted")
 
 func (s *Store) begin(ctx context.Context, principal, key string, hash []byte, now time.Time) (entry Entry, claimed bool, err error) {
+	// The claim time is the row's created_at, which keeps microseconds.
+	now = now.UTC().Truncate(time.Microsecond)
 	tag, err := s.db.Exec(ctx, `INSERT INTO onm.api_idempotency AS a (principal_key, key, request_hash, status, response, created_at, expires_at)
 		VALUES ($1, $2, $3, 0, NULL, $4, $5)
 		ON CONFLICT (principal_key, key) DO UPDATE
 		SET request_hash = EXCLUDED.request_hash, status = 0, response = NULL,
 		    created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at
-		WHERE a.expires_at <= EXCLUDED.created_at OR (a.status = 0 AND a.created_at <= $6)`,
+		WHERE a.expires_at <= EXCLUDED.created_at
+		   OR (a.status = 0 AND a.created_at <= $6 AND a.request_hash = EXCLUDED.request_hash)`,
 		principal, key, hash, now, now.Add(s.window), now.Add(-s.lease))
 	if err != nil {
 		return Entry{}, false, fmt.Errorf("idempotency: claim key: %w", err)
 	}
 	if tag.RowsAffected() == 1 {
-		return Entry{}, true, nil
+		return Entry{ClaimedAt: now}, true, nil
 	}
 	var status int16
 	err = s.db.QueryRow(ctx, `SELECT request_hash, status, response FROM onm.api_idempotency
@@ -98,9 +105,9 @@ func (s *Store) begin(ctx context.Context, principal, key string, hash []byte, n
 	return entry, false, nil
 }
 
-// Finish stores the final status and body of a claimed row. body must be a
-// JSON document, or nil for a response without a body.
-func (s *Store) Finish(ctx context.Context, principal, key string, status int, body []byte) error {
+// Finish stores the final status and body of the row claimed at claimedAt.
+// body must be a JSON document, or nil for a response without a body.
+func (s *Store) Finish(ctx context.Context, principal, key string, claimedAt time.Time, status int, body []byte) error {
 	if status < 200 || status > 599 {
 		return fmt.Errorf("idempotency: status %d cannot be stored", status)
 	}
@@ -109,7 +116,7 @@ func (s *Store) Finish(ctx context.Context, principal, key string, status int, b
 		response = string(body)
 	}
 	tag, err := s.db.Exec(ctx, `UPDATE onm.api_idempotency SET status = $3, response = $4::jsonb
-		WHERE principal_key = $1 AND key = $2 AND status = 0`, principal, key, status, response)
+		WHERE principal_key = $1 AND key = $2 AND status = 0 AND created_at = $5`, principal, key, status, response, claimedAt)
 	if err != nil {
 		return fmt.Errorf("idempotency: store response: %w", err)
 	}
@@ -119,11 +126,12 @@ func (s *Store) Finish(ctx context.Context, principal, key string, status int, b
 	return nil
 }
 
-// Abandon deletes a claimed row that is still in flight, so that the key can
-// be used again.
-func (s *Store) Abandon(ctx context.Context, principal, key string) error {
-	if _, err := s.db.Exec(ctx, `DELETE FROM onm.api_idempotency WHERE principal_key = $1 AND key = $2 AND status = 0`,
-		principal, key); err != nil {
+// Abandon deletes the row claimed at claimedAt while it is still in flight,
+// so that the key can be used again. A row that another request has taken
+// over since is left alone.
+func (s *Store) Abandon(ctx context.Context, principal, key string, claimedAt time.Time) error {
+	if _, err := s.db.Exec(ctx, `DELETE FROM onm.api_idempotency
+		WHERE principal_key = $1 AND key = $2 AND status = 0 AND created_at = $3`, principal, key, claimedAt); err != nil {
 		return fmt.Errorf("idempotency: release key: %w", err)
 	}
 	return nil

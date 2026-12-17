@@ -205,6 +205,17 @@ func TestRoundTripAndAudit(t *testing.T) {
 	if _, err := s.Open(ctx, id, PurposeMFATOTP, use); !errors.Is(err, ErrNotFound) {
 		t.Errorf("wrong purpose: %v", err)
 	}
+	if r := sink.records[len(sink.records)-1]; len(sink.records) != 2 || r.Outcome != "denied" || *r.TargetID != id ||
+		!strings.Contains(string(r.Details), `"purpose":"mfa_totp"`) {
+		t.Errorf("wrong purpose audit = %+v %s", r, r.Details)
+	}
+	missing := uuid.New()
+	if _, err := s.Open(ctx, missing, PurposeDeviceCredential, use); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing entry: %v", err)
+	}
+	if r := sink.records[len(sink.records)-1]; len(sink.records) != 3 || r.Outcome != "denied" || *r.TargetID != missing {
+		t.Errorf("missing entry audit = %+v", r)
+	}
 	if _, err := s.Open(ctx, id, PurposeDeviceCredential, Reason{Action: "peek", ActorType: "system"}); err == nil {
 		t.Error("unknown action accepted")
 	}
@@ -218,6 +229,9 @@ func TestRoundTripAndAudit(t *testing.T) {
 	sink.err = errors.New("audit down")
 	if got, err := s.Open(ctx, id, PurposeDeviceCredential, use); err == nil || got != nil {
 		t.Errorf("open without audit = %q, %v", got, err)
+	}
+	if _, err := s.Open(ctx, missing, PurposeDeviceCredential, use); !errors.Is(err, ErrNotFound) || !errors.Is(err, sink.err) {
+		t.Errorf("failed open without audit: %v", err)
 	}
 	sink.err = nil
 
@@ -359,14 +373,31 @@ func TestVerify(t *testing.T) {
 			break
 		}
 	}
+	canary, err := s.StoreCanary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	rep, err := s.Verify(ctx, Reason{ActorType: "system"})
-	if err != nil || rep != (VerifyReport{Total: 4, OK: 2, Failed: 1, External: 1}) {
+	if err != nil || rep != (VerifyReport{Total: 5, OK: 3, Failed: 1, External: 1, Canaries: 1}) {
 		t.Errorf("verify = %+v, %v", rep, err)
 	}
 	if last := sink.records[len(sink.records)-1]; last.Action != "vault.verify" || last.Outcome != "error" {
 		t.Errorf("verify audit = %+v", last)
 	}
+
+	// A key-check entry that decrypts to anything but the known text fails.
+	other := []byte("not the key check")
+	e, _ := repo.Get(ctx, canary)
+	if err := seal(rand.Reader, testKeyOf(s), &e, other); err != nil {
+		t.Fatal(err)
+	}
+	_ = repo.Replace(ctx, e, e.Version)
+	if rep, err := s.Verify(ctx, Reason{ActorType: "system"}); err != nil || rep.Failed != 2 || rep.Canaries != 0 {
+		t.Errorf("altered key check: %+v, %v", rep, err)
+	}
 }
+
+func testKeyOf(s *Service) *Key { return s.current }
 
 func writeKey(t *testing.T, content []byte, mode os.FileMode) string {
 	t.Helper()

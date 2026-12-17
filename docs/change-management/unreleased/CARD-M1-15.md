@@ -7,6 +7,6 @@
 - Tests: SNMPv3, SSH key and webhook secrets planted as canaries never appear in a `pg_dump` of the database (SEC-023); round trip with audit; wrong key and moved rows fail; rewrap and rotate in the database; key file permission and owner matrix; `vault verify` with the right and a wrong key (`go test -tags integration ./internal/vault/... ./cmd/onm-server/...`). `Open` measured about 1.4 µs per call (`BenchmarkOpen`).
 
 ### Known limitations
-- The startup check validates the key file but cannot tell whether it is the key the stored entries were written with; `onm-server vault verify` checks that. An empty vault therefore accepts any valid key (OQ-M1-09).
+- The startup check validates the key file but cannot tell whether it is the key the stored entries were written with; `onm-server vault verify` checks that, against the key-check entry that the server writes at first start (OQ-M1-09, see `review-fixes-m1.md`).
 - External providers are recorded (`provider = 'external'`) but not implemented; `Open` on such an entry returns `ErrExternal`.
 - KEK rotation is `Rewrap` in the library only; no command drives it yet.

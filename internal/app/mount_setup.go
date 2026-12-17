@@ -60,7 +60,7 @@ func startSetup(ctx context.Context, d BackgroundDeps) error {
 type setupOperations struct {
 	service  *setup.Service
 	sessions *session.Service
-	sites    *inventory.Service
+	sites    *inventorystore.Store
 	audit    *audit.Writer
 	me       *authOperations
 	log      interface {
@@ -92,7 +92,7 @@ func mountSetup(mux Mux, d Deps) {
 	inUse := func(context.Context, pgx.Tx, uuid.UUID) (bool, error) { return true, nil }
 	s := &setupOperations{
 		service: service, sessions: sessions, audit: d.Audit, log: d.Logger,
-		sites: inventory.NewService(inventorystore.New(d.App, inUse)),
+		sites: inventorystore.New(d.App, inUse),
 		me:    &authOperations{settings: d.Settings, permissions: permissions, timeouts: timeouts},
 	}
 	handler.Mount(mux, handler.Handler{Problems: problems, Operations: handler.Operations{Status: s.status, Complete: s.complete}})
@@ -163,16 +163,20 @@ func (s *setupOperations) complete(r *http.Request, body api.SetupRequest) (api.
 	return out, cookie, nil
 }
 
-// renameSite applies the optional name and time zone of site #1. Setup has
-// already succeeded when it runs, so a failure is logged and the site keeps
-// its seeded values; the administrator can change them later.
+// renameSite applies the optional name and time zone of site #1, with its
+// site.updated record in the same transaction. Setup has already succeeded
+// when it runs, so a failure is logged and the site keeps its seeded values;
+// the administrator can change them later.
 func (s *setupOperations) renameSite(ctx context.Context, r *http.Request, admin uuid.UUID, changes inventory.SiteChanges) {
-	site, err := s.sites.UpdateSite(ctx, inventory.DefaultSiteID, changes)
-	if err == nil {
+	err := s.sites.InTxWith(ctx, func(t inventory.Tx, tx pgx.Tx) error {
+		site, err := inventory.UpdateSiteIn(ctx, t, inventory.DefaultSiteID, changes)
+		if err != nil {
+			return err
+		}
 		record := authEvent(r, admin, "site.updated", "success")
 		record.TargetType, record.TargetID = "site", &site.ID
-		err = s.audit.Write(ctx, record)
-	}
+		return s.audit.WriteTx(ctx, tx, record)
+	})
 	if err != nil {
 		s.log.ErrorContext(ctx, "setup could not rename site #1", "error_type", fmt.Sprintf("%T", err))
 	}

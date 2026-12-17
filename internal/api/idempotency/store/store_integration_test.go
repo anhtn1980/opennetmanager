@@ -26,17 +26,21 @@ func TestStoreLifecycle(t *testing.T) {
 	s := store.New(db.App, store.Options{})
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
-	if _, claimed, err := s.Begin(ctx, principal, "key-1", hash("a"), now); err != nil || !claimed {
-		t.Fatalf("first claim: %v %v", claimed, err)
+	first, claimed, err := s.Begin(ctx, principal, "key-1", hash("a"), now)
+	if err != nil || !claimed || !first.ClaimedAt.Equal(now) {
+		t.Fatalf("first claim: %+v %v %v", first, claimed, err)
 	}
 	e, claimed, err := s.Begin(ctx, principal, "key-1", hash("b"), now)
 	if err != nil || claimed || e.Status != store.Pending || !bytes.Equal(e.RequestHash, hash("a")) {
 		t.Fatalf("second claim: %+v %v %v", e, claimed, err)
 	}
-	if err := s.Finish(ctx, principal, "key-1", 201, []byte(`{"id":"x"}`)); err != nil {
+	if err := s.Finish(ctx, principal, "key-1", now.Add(time.Second), 201, nil); err == nil {
+		t.Fatal("a row was finished under another claim")
+	}
+	if err := s.Finish(ctx, principal, "key-1", first.ClaimedAt, 201, []byte(`{"id":"x"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Finish(ctx, principal, "key-1", 201, nil); err == nil {
+	if err := s.Finish(ctx, principal, "key-1", first.ClaimedAt, 201, nil); err == nil {
 		t.Fatal("a finished row was finished again")
 	}
 	e, claimed, err = s.Begin(ctx, principal, "key-1", hash("a"), now.Add(time.Hour))
@@ -53,28 +57,46 @@ func TestStoreLifecycle(t *testing.T) {
 		t.Fatalf("claim after expiry: %v %v", claimed, err)
 	}
 
-	// A row left in flight longer than the lease is taken over; a fresh one is not.
-	if _, claimed, _ := s.Begin(ctx, principal, "key-2", hash("a"), now); !claimed {
+	// A row left in flight longer than the lease is taken over by the same
+	// request only; a fresh one is not taken over at all.
+	old, claimed, _ := s.Begin(ctx, principal, "key-2", hash("a"), now)
+	if !claimed {
 		t.Fatal("claim key-2")
 	}
 	if _, claimed, _ := s.Begin(ctx, principal, "key-2", hash("a"), now.Add(time.Minute)); claimed {
 		t.Fatal("an in-flight row was taken over within the lease")
 	}
-	if _, claimed, _ := s.Begin(ctx, principal, "key-2", hash("a"), now.Add(6*time.Minute)); !claimed {
+	if e, claimed, _ := s.Begin(ctx, principal, "key-2", hash("b"), now.Add(6*time.Minute)); claimed || !bytes.Equal(e.RequestHash, hash("a")) {
+		t.Fatal("an abandoned in-flight row was taken over by another request")
+	}
+	taken, claimed, _ := s.Begin(ctx, principal, "key-2", hash("a"), now.Add(6*time.Minute))
+	if !claimed {
 		t.Fatal("an abandoned in-flight row was not taken over")
 	}
 
-	// Abandon frees an in-flight key and leaves a finished one alone.
-	if err := s.Abandon(ctx, principal, "key-2"); err != nil {
+	// The first claim, late, can neither finish nor release the new one.
+	if err := s.Finish(ctx, principal, "key-2", old.ClaimedAt, 201, nil); err == nil {
+		t.Fatal("a stale claim finished the row")
+	}
+	if err := s.Abandon(ctx, principal, "key-2", old.ClaimedAt); err != nil {
 		t.Fatal(err)
 	}
-	if _, claimed, _ := s.Begin(ctx, principal, "key-2", hash("z"), now); !claimed {
+	if e, claimed, _ := s.Begin(ctx, principal, "key-2", hash("a"), now.Add(7*time.Minute)); claimed || e.Status != store.Pending {
+		t.Fatalf("a stale claim released the row: %+v %v", e, claimed)
+	}
+
+	// Abandon frees an in-flight key and leaves a finished one alone.
+	if err := s.Abandon(ctx, principal, "key-2", taken.ClaimedAt); err != nil {
+		t.Fatal(err)
+	}
+	again, claimed, _ := s.Begin(ctx, principal, "key-2", hash("z"), now)
+	if !claimed {
 		t.Fatal("abandoned key not free")
 	}
-	if err := s.Finish(ctx, principal, "key-2", 200, nil); err != nil {
+	if err := s.Finish(ctx, principal, "key-2", again.ClaimedAt, 200, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Abandon(ctx, principal, "key-2"); err != nil {
+	if err := s.Abandon(ctx, principal, "key-2", again.ClaimedAt); err != nil {
 		t.Fatal(err)
 	}
 	if e, claimed, _ := s.Begin(ctx, principal, "key-2", hash("z"), now); claimed || e.Status != 200 || e.Response != nil {

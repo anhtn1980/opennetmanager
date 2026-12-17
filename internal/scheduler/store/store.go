@@ -60,8 +60,9 @@ func one(rows pgx.Rows, err error) (scheduler.Run, error) {
 func wrap(err error) error { return fmt.Errorf("scheduler store: %w", err) }
 
 // Enqueue inserts a queued run. It returns scheduler.ErrDuplicate when a queued
-// or running run has the same dedupe key, and scheduler.ErrSecretInParams when
-// the parameters contain a secret.
+// or running run has the same dedupe key, scheduler.ErrSecretInParams when the
+// parameters contain a secret, and scheduler.ErrSiteMismatch when the collector
+// or the job definition is not at the run's site.
 func (s *Store) Enqueue(ctx context.Context, n scheduler.NewRun) (scheduler.Run, error) {
 	n, err := n.Normalize()
 	if err != nil {
@@ -75,15 +76,23 @@ func (s *Store) Enqueue(ctx context.Context, n scheduler.NewRun) (scheduler.Run,
 	if !n.RunAfter.IsZero() {
 		runAfter = &n.RunAfter
 	}
+	// The run is inserted only when its collector, and its job definition if
+	// any, are at its site (SPEC-001 §3.4).
 	r, err := one(s.pool.Query(ctx, `INSERT INTO onm.job_run (id, job_id, site_id, collector_id, kind, status,
 		priority, run_after, max_attempts, params, requested_by, correlation_id, dedupe_key)
-		VALUES ($1, $2, $3, $4, $5, 'queued', $6, coalesce($7, now()), $8, $9, $10, $11, $12)
+		SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text, 'queued', $6::smallint, coalesce($7::timestamptz, now()),
+			$8::smallint, $9::jsonb, $10::uuid, $11::text, $12::text
+		WHERE EXISTS (SELECT 1 FROM onm.collector c WHERE c.id = $4 AND c.site_id = $3)
+			AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM onm.job j WHERE j.id = $2 AND j.site_id = $3))
 		RETURNING `+columns,
 		id, n.JobID, n.SiteID, n.CollectorID, string(n.Kind), n.Priority, runAfter, n.MaxAttempts,
 		[]byte(n.Params), n.RequestedBy, n.CorrelationID, n.DedupeKey))
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == "ux_job_run__dedupe_key" {
 		return scheduler.Run{}, scheduler.ErrDuplicate
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return scheduler.Run{}, scheduler.ErrSiteMismatch
 	}
 	if err != nil {
 		return scheduler.Run{}, wrap(err)

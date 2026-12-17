@@ -210,6 +210,14 @@ func (a *Application) initialize(ctx context.Context, now func() time.Time) erro
 	if err != nil {
 		return err
 	}
+	// The server that loads the certificate is built after the routes, so
+	// the system information reads its fingerprint when asked.
+	d.TLSFingerprint = func() string {
+		if a.public == nil {
+			return ""
+		}
+		return a.public.CertificateFingerprint()
+	}
 	api, err := buildAPI(d, a.registry, problems, check)
 	if err != nil {
 		return err

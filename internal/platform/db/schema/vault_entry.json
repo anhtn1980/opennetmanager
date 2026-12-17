@@ -84,7 +84,7 @@
     {
       "name": "ck_vault_entry__purpose",
       "type": "check",
-      "definition": "CHECK ((purpose = ANY (ARRAY['device_credential'::text, 'notification_secret'::text, 'mfa_totp'::text, 'config_unredacted_key'::text, 'plugin_secret'::text])))"
+      "definition": "CHECK ((purpose = ANY (ARRAY['device_credential'::text, 'notification_secret'::text, 'mfa_totp'::text, 'config_unredacted_key'::text, 'plugin_secret'::text, 'system_canary'::text])))"
     },
     {
       "name": "ck_vault_entry__version",
