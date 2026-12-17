@@ -1,0 +1,32 @@
+# Runbook smoke test (owned by CARD-M1-47; SPEC-004 SEC-014, SEC-066; SPEC-001
+# §5): runs the documented backup and restore against a throw-away Compose
+# stack. Required check name: "runbook". Steps only call make targets. No paths
+# filters. Nothing is pushed and no repository secrets are used: the stack's
+# secrets and the backup passphrase are generated on the runner and thrown away.
+name: ci-runbook
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  runbook:
+    name: runbook
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: make image
+      - name: Back up, restore and verify
+        run: make runbook-smoke
