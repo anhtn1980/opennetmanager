@@ -238,7 +238,7 @@ func (a *Application) initialize(ctx context.Context, now func() time.Time) erro
 }
 
 func (a *Application) Run(ctx context.Context) (result error) {
-	d := BackgroundDeps{Deps: a.deps, Partitions: a.partitions}
+	d := BackgroundDeps{Deps: a.deps, Partitions: a.partitions, Maint: a.maint}
 	registry := a.registry
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

@@ -37,11 +37,13 @@ type StartupDeps struct {
 	MasterKey config.MasterKey
 }
 
-// BackgroundDeps provides the partition manager, which owns the maintenance
-// connection. Ordinary HTTP handlers receive only Deps.
+// BackgroundDeps provides the partition manager and the maintenance pool
+// (onm_maint, ADR-018) to background tasks. Ordinary HTTP handlers receive
+// only Deps.
 type BackgroundDeps struct {
 	Deps
 	Partitions *partman.Manager
+	Maint      *pgxpool.Pool
 }
 
 type settingsAudit struct {
