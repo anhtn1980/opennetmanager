@@ -231,7 +231,7 @@ func hasSecret(v any, depth int) bool {
 			}
 		}
 	case string:
-		return redact.String(t) != t || redactCLI(t) != t
+		return redact.String(t) != t || redact.CLI(t) != t
 	}
 	return false
 }
@@ -240,7 +240,7 @@ func hasSecret(v any, depth int) bool {
 // credentials included, then cut to
 // MaxErrorLength characters without splitting a character.
 func ErrorText(s string) string {
-	s = strings.ToValidUTF8(redactCLI(redact.String(s)), "\uFFFD")
+	s = strings.ToValidUTF8(redact.CLI(redact.String(s)), "\uFFFD")
 	if utf8.RuneCountInString(s) <= MaxErrorLength {
 		return s
 	}

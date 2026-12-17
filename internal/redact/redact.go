@@ -9,7 +9,8 @@
 // Limitations of the pattern rules; pass structured, keyed data instead:
 //   - A bare secret with no key or recognisable shape is not detected, nor is
 //     device CLI syntax (snmp-server community x, snmpwalk -c x, enable secret
-//     5 x). Configuration redaction must not rely on String.
+//     5 x): CLI covers the common forms of that, failing closed. Configuration
+//     redaction must not rely on String or CLI.
 //   - In text, only the first element of a list or object under a sensitive key
 //     is covered, as is only the same line (not a YAML value on the next one).
 //   - Tokens in a URL path, or as userinfo without ":", are kept.
