@@ -340,7 +340,7 @@ func sweep(t *testing.T, r rules, c *caller, filter func(operation) bool) map[st
 }
 
 // report writes the matrix as Markdown to the file named by
-// ONM_AUTHZ_MATRIX_FILE, when it is set, and returns it.
+// AUTHZ_MATRIX_FILE, when it is set, and returns it.
 func report(t *testing.T, r rules, m matrix, viewerExportRow map[string]observed) string {
 	t.Helper()
 	var b strings.Builder
@@ -363,7 +363,7 @@ func report(t *testing.T, r rules, m matrix, viewerExportRow map[string]observed
 			fmt.Fprintf(&b, "- %s: %s (%d)\n", p, viewerExportRow[p].outcome, viewerExportRow[p].status)
 		}
 	}
-	if file := os.Getenv("ONM_AUTHZ_MATRIX_FILE"); file != "" {
+	if file := os.Getenv("AUTHZ_MATRIX_FILE"); file != "" {
 		if err := os.WriteFile(file, []byte(b.String()), 0o600); err != nil {
 			t.Errorf("write the matrix: %v", err)
 		}
