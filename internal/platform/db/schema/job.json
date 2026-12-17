@@ -1,0 +1,138 @@
+{
+  "table": "job",
+  "columns": [
+    {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "site_id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "kind",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "name",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "target_type",
+      "type": "text",
+      "nullable": true
+    },
+    {
+      "name": "target_id",
+      "type": "uuid",
+      "nullable": true
+    },
+    {
+      "name": "target_selector",
+      "type": "jsonb",
+      "nullable": true
+    },
+    {
+      "name": "schedule",
+      "type": "text",
+      "nullable": true
+    },
+    {
+      "name": "interval",
+      "type": "interval",
+      "nullable": true
+    },
+    {
+      "name": "params",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'{}'::jsonb"
+    },
+    {
+      "name": "enabled",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true"
+    },
+    {
+      "name": "timeout",
+      "type": "interval",
+      "nullable": false,
+      "default": "'00:30:00'::interval"
+    },
+    {
+      "name": "max_attempts",
+      "type": "smallint",
+      "nullable": false,
+      "default": "3"
+    },
+    {
+      "name": "created_by",
+      "type": "uuid",
+      "nullable": true
+    },
+    {
+      "name": "deleted_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "ck_job__kind",
+      "type": "check",
+      "definition": "CHECK ((kind = ANY (ARRAY['discovery.scope'::text, 'discovery.device'::text, 'poll.availability'::text, 'poll.interfaces'::text, 'poll.health'::text, 'sightings.l2l3'::text, 'config.backup'::text, 'notify.deliver'::text, 'maintenance.retention'::text, 'maintenance.rollup'::text, 'maintenance.partitions'::text, 'report.generate'::text])))"
+    },
+    {
+      "name": "ck_job__max_attempts",
+      "type": "check",
+      "definition": "CHECK ((max_attempts >= 1))"
+    },
+    {
+      "name": "ck_job__schedule_or_interval",
+      "type": "check",
+      "definition": "CHECK (((schedule IS NULL) OR (\"interval\" IS NULL)))"
+    },
+    {
+      "name": "fk_job__created_by",
+      "type": "foreign_key",
+      "definition": "FOREIGN KEY (created_by) REFERENCES onm.app_user(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "fk_job__site_id",
+      "type": "foreign_key",
+      "definition": "FOREIGN KEY (site_id) REFERENCES onm.site(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "job_pkey",
+      "type": "primary_key",
+      "definition": "PRIMARY KEY (id)"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "ix_job__enabled_kind",
+      "definition": "CREATE INDEX ix_job__enabled_kind ON onm.job USING btree (kind) WHERE (enabled AND (deleted_at IS NULL))"
+    },
+    {
+      "name": "job_pkey",
+      "definition": "CREATE UNIQUE INDEX job_pkey ON onm.job USING btree (id)"
+    }
+  ]
+}
