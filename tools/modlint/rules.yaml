@@ -90,3 +90,6 @@ composition:
     - internal/auth/store
     - internal/auth/throttle
     - github.com/jackc/pgx/v5
+  internal/app/mount_system.go:
+    - internal/api/handlers/system
+    - internal/api/httpx
