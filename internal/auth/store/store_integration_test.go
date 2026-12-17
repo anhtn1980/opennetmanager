@@ -991,3 +991,51 @@ func TestCompleteLogin(t *testing.T) {
 		t.Fatal("successful issuance did not update login bookkeeping")
 	}
 }
+
+func TestWithVerifiedUser(t *testing.T) {
+	ctx, d, s := start(t)
+	user := addUser(t, ctx, s, "reauth")
+	never := func(*store.Queries, pgx.Tx) error {
+		t.Fatal("unverified change reached the callback")
+		return nil
+	}
+	wantErr(t, "empty hash", s.WithVerifiedUser(ctx, user.ID, "", never), store.ErrNotFound)
+	wantErr(t, "unknown user", s.WithVerifiedUser(ctx, uuid.New(), fakeHash, never), store.ErrNotFound)
+
+	// A failing callback rolls back its writes with the lock.
+	replacement := fakeHash + "B"
+	fail := errors.New("audit failed")
+	wantErr(t, "rollback", s.WithVerifiedUser(ctx, user.ID, fakeHash, func(q *store.Queries, tx pgx.Tx) error {
+		if tx == nil {
+			t.Fatal("callback received no transaction")
+		}
+		_ = must[store.User](t)(q.SetPassword(ctx, user.ID, replacement))
+		return fail
+	}), fail)
+	if got := must[store.Credentials](t)(s.CredentialsByID(ctx, user.ID)); got.PasswordHash != fakeHash {
+		t.Fatal("failed change kept its write")
+	}
+
+	// Writes through q and through tx commit together.
+	ok(t, s.WithVerifiedUser(ctx, user.ID, fakeHash, func(q *store.Queries, tx pgx.Tx) error {
+		if _, err := q.SetPassword(ctx, user.ID, replacement); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE onm.app_user SET display_name = 'changed in tx' WHERE id = $1`, user.ID)
+		return err
+	}))
+	got := must[store.Credentials](t)(s.CredentialsByID(ctx, user.ID))
+	if got.PasswordHash != replacement || got.User.DisplayName != "changed in tx" {
+		t.Fatalf("committed change: hash %q, name %q", got.PasswordHash, got.User.DisplayName)
+	}
+
+	// The hash verified before the change no longer matches.
+	wantErr(t, "stale credential", s.WithVerifiedUser(ctx, user.ID, fakeHash, never), store.ErrNotFound)
+
+	// An account that is no longer active is refused even with the current hash.
+	for _, status := range []string{"locked", "disabled"} {
+		_, err := d.App.Exec(ctx, `UPDATE onm.app_user SET status = $2 WHERE id = $1`, user.ID, status)
+		ok(t, err)
+		wantErr(t, status, s.WithVerifiedUser(ctx, user.ID, replacement, never), store.ErrNotFound)
+	}
+}

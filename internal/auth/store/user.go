@@ -436,7 +436,19 @@ func (q *Queries) shareUser(ctx context.Context, id uuid.UUID) error {
 // The callback may only use q for database work so that issuance and login
 // bookkeeping roll back together. Password verification runs before this call.
 func (s *Store) CompleteLogin(ctx context.Context, id uuid.UUID, verified PasswordHash, at time.Time, issue func(q *Queries) error) error {
-	return s.InTx(ctx, func(q *Queries, _ pgx.Tx) error {
+	return s.WithVerifiedUser(ctx, id, verified, func(q *Queries, _ pgx.Tx) error {
+		if err := q.RecordLoginSuccess(ctx, id, at); err != nil {
+			return err
+		}
+		return issue(q)
+	})
+}
+
+// WithVerifiedUser locks the active account and rechecks a previously verified
+// password hash before applying a credential-dependent mutation. The callback
+// uses the supplied transaction for all writes, including audit.
+func (s *Store) WithVerifiedUser(ctx context.Context, id uuid.UUID, verified PasswordHash, change func(*Queries, pgx.Tx) error) error {
+	return s.InTx(ctx, func(q *Queries, tx pgx.Tx) error {
 		user, err := q.lockUser(ctx, id, nil)
 		if err != nil {
 			return err
@@ -451,9 +463,6 @@ func (s *Store) CompleteLogin(ctx context.Context, id uuid.UUID, verified Passwo
 		if current.PasswordHash != verified {
 			return ErrNotFound
 		}
-		if err := q.RecordLoginSuccess(ctx, id, at); err != nil {
-			return err
-		}
-		return issue(q)
+		return change(q, tx)
 	})
 }
