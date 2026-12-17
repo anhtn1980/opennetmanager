@@ -137,3 +137,18 @@ composition:
     - internal/vault/store
   internal/app/startup_vault.go:
     - internal/vault/store
+  internal/app/background_maintenance.go:
+    - internal/api/idempotency/store
+    - internal/auth/store
+  internal/app/mount_jobs.go:
+    - internal/api/handlers/jobs
+    - internal/api/httpx
+    - internal/scheduler/store
+    - github.com/jackc/pgx/v5
+  internal/app/mount_sites.go:
+    - internal/api/handlers/sites
+    - internal/api/httpx
+    - internal/collector/store
+    - internal/inventory/store
+    - internal/scheduler/store
+    - github.com/jackc/pgx/v5
