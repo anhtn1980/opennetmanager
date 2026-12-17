@@ -59,7 +59,7 @@ jobs:
       - run: make test-contract
         env:
           # CARD-M1-40 writes its authorisation matrix here.
-          ONM_AUTHZ_MATRIX_FILE: ${{ runner.temp }}/authz-matrix.md
+          AUTHZ_MATRIX_FILE: ${{ runner.temp }}/authz-matrix.md
       - name: Upload the authorisation matrix
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
