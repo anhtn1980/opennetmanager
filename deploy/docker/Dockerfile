@@ -8,7 +8,7 @@
 # Build arguments are recorded in the image history: never pass a secret as one.
 
 # --- web UI ------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM docker.io/library/node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS web
+FROM --platform=$BUILDPLATFORM docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 # Install scripts are never run (SEC-080).
