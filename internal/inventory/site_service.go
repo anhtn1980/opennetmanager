@@ -104,34 +104,41 @@ func (s *Service) CreateSite(ctx context.Context, in NewSite, checks ...CreateCh
 func (s *Service) UpdateSite(ctx context.Context, id uuid.UUID, c SiteChanges, conditions ...SitePrecondition) (Site, error) {
 	var out Site
 	err := s.repo.InTx(ctx, func(tx Tx) error {
-		site, err := tx.LockSite(ctx, id, false)
-		if err != nil {
-			return err
-		}
-		for _, condition := range conditions {
-			if err := condition(site); err != nil {
-				return err
-			}
-		}
-		set(&site.Slug, c.Slug)
-		set(&site.Name, c.Name)
-		set(&site.Timezone, c.Timezone)
-		if c.SetAddress {
-			site.Address = c.Address
-		}
-		if c.Attributes != nil {
-			site.Attributes = c.Attributes
-		}
-		if err := validateSite(site); err != nil {
-			return err
-		}
-		out, err = tx.UpdateSite(ctx, site)
+		var err error
+		out, err = UpdateSiteIn(ctx, tx, id, c, conditions...)
 		return err
 	})
 	if err != nil {
 		return Site{}, err
 	}
 	return out, nil
+}
+
+// UpdateSiteIn is UpdateSite inside tx, for a caller that writes more, such as
+// an audit record, in the same transaction.
+func UpdateSiteIn(ctx context.Context, tx Tx, id uuid.UUID, c SiteChanges, conditions ...SitePrecondition) (Site, error) {
+	site, err := tx.LockSite(ctx, id, false)
+	if err != nil {
+		return Site{}, err
+	}
+	for _, condition := range conditions {
+		if err := condition(site); err != nil {
+			return Site{}, err
+		}
+	}
+	set(&site.Slug, c.Slug)
+	set(&site.Name, c.Name)
+	set(&site.Timezone, c.Timezone)
+	if c.SetAddress {
+		site.Address = c.Address
+	}
+	if c.Attributes != nil {
+		site.Attributes = c.Attributes
+	}
+	if err := validateSite(site); err != nil {
+		return Site{}, err
+	}
+	return tx.UpdateSite(ctx, site)
 }
 
 // DeleteSite soft-deletes a site that nothing refers to: no collectors or other

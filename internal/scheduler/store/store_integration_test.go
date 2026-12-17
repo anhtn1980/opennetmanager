@@ -488,3 +488,34 @@ func TestRetention(t *testing.T) {
 		get(t, ctx, s, id)
 	}
 }
+
+func TestEnqueueChecksTheSite(t *testing.T) {
+	ctx, d, s := start(t)
+	site, remote, job, otherJob := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	exec(t, ctx, d.Owner, `INSERT INTO onm.site (id, slug, name) VALUES ($1, 'branch', 'Branch')`, site)
+	exec(t, ctx, d.Owner, `INSERT INTO onm.collector (id, site_id, name, kind, status) VALUES ($1, $2, 'branch-1', 'remote', 'online')`,
+		remote, site)
+	exec(t, ctx, d.App, `INSERT INTO onm.job (id, site_id, kind, name) VALUES ($1, $2, 'discovery.scope', 'here'), ($3, $4, 'discovery.scope', 'there')`,
+		job, inventory.DefaultSiteID, otherJob, site)
+
+	for name, mod := range map[string]func(*scheduler.NewRun){
+		"collector of another site": func(n *scheduler.NewRun) { n.CollectorID = remote },
+		"unknown collector":         func(n *scheduler.NewRun) { n.CollectorID = uuid.New() },
+		"job of another site":       func(n *scheduler.NewRun) { n.JobID = &otherJob },
+		"unknown job":               func(n *scheduler.NewRun) { id := uuid.New(); n.JobID = &id },
+	} {
+		if _, err := s.Enqueue(ctx, newRun(mod)); !errors.Is(err, scheduler.ErrSiteMismatch) {
+			t.Errorf("%s: %v, want ErrSiteMismatch", name, err)
+		}
+	}
+	if r := enqueue(t, ctx, s, func(n *scheduler.NewRun) { n.JobID = &job }); r.JobID == nil || *r.JobID != job {
+		t.Errorf("run of a job at its site = %+v", r)
+	}
+	if r := enqueue(t, ctx, s, func(n *scheduler.NewRun) { n.SiteID, n.CollectorID = site, remote }); r.SiteID != site {
+		t.Errorf("run at the branch = %+v", r)
+	}
+	var n int
+	if err := d.App.QueryRow(ctx, `SELECT count(*) FROM onm.job_run`).Scan(&n); err != nil || n != 2 {
+		t.Errorf("%d runs stored, %v", n, err)
+	}
+}

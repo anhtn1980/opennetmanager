@@ -63,7 +63,7 @@ describe('home page', () => {
     expect(html).toContain(meFixture.user.display_name);
     expect(html).toContain(meFixture.user.username);
     expect(html).toContain(systemInfoFixture.version);
-    expect(html).toContain('Not reported: this server is not serving TLS itself.');
+    expect(html).toContain('Not available: the server did not report the fingerprint of its TLS certificate.');
     expect(infoRequests(app)).toHaveLength(1);
   });
 
@@ -95,7 +95,7 @@ describe('home page', () => {
     const html = await app.html();
     expect(html).toContain('<h1>Trang chủ</h1>');
     expect(html).toContain('Phiên bản máy chủ');
-    expect(html).toContain('Không có: máy chủ này không tự phục vụ TLS.');
+    expect(html).toContain('Không có: máy chủ không cho biết dấu vân tay của chứng chỉ TLS.');
   });
 
   it('offers a retry when the server details cannot be loaded', async () => {

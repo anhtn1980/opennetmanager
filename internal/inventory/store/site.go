@@ -45,6 +45,14 @@ func (s *Store) InTx(ctx context.Context, fn func(inventory.Tx) error) error {
 	})
 }
 
+// InTxWith is InTx that also hands fn the transaction itself, so that the
+// caller can write its audit record in it.
+func (s *Store) InTxWith(ctx context.Context, fn func(inventory.Tx, pgx.Tx) error) error {
+	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(t pgx.Tx) error {
+		return fn(&tx{reader: reader{t}, t: t, uses: s.uses}, t)
+	})
+}
+
 type querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row

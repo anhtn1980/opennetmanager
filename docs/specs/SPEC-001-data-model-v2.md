@@ -347,7 +347,7 @@ Grants: `onm_app` has `INSERT, SELECT` only; `UPDATE/DELETE/TRUNCATE` are revoke
 | Column | Type | N | Notes |
 |---|---|---|---|
 | id | uuid | | PK |
-| purpose | text | | CHECK in (`device_credential`,`notification_secret`,`mfa_totp`,`config_unredacted_key`,`plugin_secret`) |
+| purpose | text | | CHECK in (`device_credential`,`notification_secret`,`mfa_totp`,`config_unredacted_key`,`plugin_secret`,`system_canary`); `system_canary` is the key-check entry with a known plaintext that the server writes at first start (OQ-M1-09, ADR-017) |
 | provider | text | | CHECK in (`local`,`external`); `external` reserved for a future KMS/secret store (old `CredentialReference`) |
 | algorithm | text | | e.g. `aes-256-gcm` (SPEC-004 decides) |
 | kek_id | text | | identifier/version of the key-encryption key derived from the master key; enables rotation |

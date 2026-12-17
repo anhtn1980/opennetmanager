@@ -363,6 +363,7 @@ const (
 	ipv4Index indexKind = iota // four arcs
 	inetIndex                  // InetAddressType, length, octets
 	macIndex                   // six arcs
+	atIndex                    // NetworkAddress: tag 1 and four arcs, or four arcs
 )
 
 var indexed = []struct {
@@ -370,7 +371,7 @@ var indexed = []struct {
 	skip   int // arcs between the prefix and the address (column included)
 	kind   indexKind
 }{
-	{"1.3.6.1.2.1.3.1.1.", 3, ipv4Index},           // atTable: column, ifIndex, 1
+	{"1.3.6.1.2.1.3.1.1.", 2, atIndex},             // atTable: column, ifIndex
 	{"1.3.6.1.2.1.4.20.1.", 1, ipv4Index},          // ipAddrTable
 	{"1.3.6.1.2.1.4.21.1.", 1, ipv4Index},          // ipRouteTable
 	{"1.3.6.1.2.1.4.22.1.", 2, ipv4Index},          // ipNetToMediaTable: column, ifIndex
@@ -409,6 +410,17 @@ func checkIndex(oid string) []string {
 		case ipv4Index:
 			if len(idx) >= 4 {
 				if a := netip.AddrFrom4([4]byte(idx[:4])); !allowedIP(a) {
+					return []string{fmt.Sprintf("OID %s: index address %s is not in a documentation range", oid, a)}
+				}
+			}
+		case atIndex:
+			// RFC 1213 encodes the NetworkAddress choice with its tag 1 before
+			// the address; some agents leave the tag out.
+			if len(idx) == 5 && idx[0] == 1 {
+				idx = idx[1:]
+			}
+			if len(idx) == 4 {
+				if a := netip.AddrFrom4([4]byte(idx)); !allowedIP(a) {
 					return []string{fmt.Sprintf("OID %s: index address %s is not in a documentation range", oid, a)}
 				}
 			}

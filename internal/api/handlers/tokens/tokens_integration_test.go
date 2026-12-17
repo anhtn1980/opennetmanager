@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -263,8 +264,21 @@ func TestTokensVertical(t *testing.T) {
 	expect(t, c.do(call{method: http.MethodDelete, path: "/api/v1/auth/tokens/" + second.ID.String(), cookie: viewer}), http.StatusNoContent, "")
 	expect(t, c.do(call{method: http.MethodGet, path: "/api/v1/auth/me", bearer: second.Token}), http.StatusUnauthorized, "")
 
-	// The administrator revokes the first; again is a no-op.
-	expect(t, c.do(call{method: http.MethodDelete, path: "/api/v1/api-tokens/" + created.ID.String(), cookie: admin}), http.StatusNoContent, "")
+	// The administrator revokes the first, several times at once: one audit
+	// record (PR #143 review); again later is a no-op.
+	codes := make([]int, 4)
+	var wg sync.WaitGroup
+	for i := range codes {
+		wg.Go(func() {
+			codes[i] = c.do(call{method: http.MethodDelete, path: "/api/v1/api-tokens/" + created.ID.String(), cookie: admin}).Code
+		})
+	}
+	wg.Wait()
+	for _, code := range codes {
+		if code != http.StatusNoContent {
+			t.Fatalf("concurrent revokes answered %v", codes)
+		}
+	}
 	expect(t, c.do(call{method: http.MethodDelete, path: "/api/v1/api-tokens/" + created.ID.String(), cookie: admin}), http.StatusNoContent, "")
 	expect(t, c.do(call{method: http.MethodDelete, path: "/api/v1/api-tokens/" + uuid.NewString(), cookie: admin}), http.StatusNotFound, "not-found")
 	expect(t, c.do(call{method: http.MethodGet, path: "/api/v1/auth/me", bearer: secret}), http.StatusUnauthorized, "")

@@ -39,8 +39,8 @@ const (
 // Store is the storage the middleware needs; *store.Store implements it.
 type Store interface {
 	Begin(ctx context.Context, principal, key string, hash []byte, now time.Time) (store.Entry, bool, error)
-	Finish(ctx context.Context, principal, key string, status int, body []byte) error
-	Abandon(ctx context.Context, principal, key string) error
+	Finish(ctx context.Context, principal, key string, claimedAt time.Time, status int, body []byte) error
+	Abandon(ctx context.Context, principal, key string, claimedAt time.Time) error
 }
 
 // Options wire the middleware to the application.
@@ -107,12 +107,12 @@ func (o Options) Middleware(next http.Handler) http.Handler {
 			}
 			return
 		}
-		o.run(w, r, next, principal, key, logger)
+		o.run(w, r, next, principal, key, entry.ClaimedAt, logger)
 	})
 }
 
 // run executes the request that owns the key and keeps its outcome.
-func (o Options) run(w http.ResponseWriter, r *http.Request, next http.Handler, principal, key string, logger *slog.Logger) {
+func (o Options) run(w http.ResponseWriter, r *http.Request, next http.Handler, principal, key string, claimedAt time.Time, logger *slog.Logger) {
 	// The outcome is written even when the client has gone.
 	ctx := context.WithoutCancel(r.Context())
 	rec := &recorder{ResponseWriter: w}
@@ -121,7 +121,7 @@ func (o Options) run(w http.ResponseWriter, r *http.Request, next http.Handler, 
 		if kept {
 			return
 		}
-		if err := o.Store.Abandon(ctx, principal, key); err != nil {
+		if err := o.Store.Abandon(ctx, principal, key, claimedAt); err != nil {
 			logger.WarnContext(ctx, "idempotency key not released", "error", err)
 		}
 	}()
@@ -131,11 +131,13 @@ func (o Options) run(w http.ResponseWriter, r *http.Request, next http.Handler, 
 	if !ok {
 		return
 	}
-	if err := o.Store.Finish(ctx, principal, key, rec.status(), stored); err != nil {
-		logger.WarnContext(ctx, "idempotency response not stored", "error", err)
-		return
-	}
+	// The request has succeeded, so the key is not released even when its
+	// response cannot be stored: a retry then waits for the lease instead of
+	// running the request a second time.
 	kept = true
+	if err := o.Store.Finish(ctx, principal, key, claimedAt, rec.status(), stored); err != nil {
+		logger.WarnContext(ctx, "idempotency response not stored", "error", err)
+	}
 }
 
 // storable returns the body to keep, redacted, and whether the response may be

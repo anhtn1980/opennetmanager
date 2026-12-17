@@ -568,6 +568,12 @@ func TestLastAdminGuard(t *testing.T) {
 	if n := must[int](t)(s.CountActiveAdmins(ctx)); n != 1 {
 		t.Errorf("%d administrators left", n)
 	}
+	// An administrator of one site does not manage users, so it does not count.
+	scoped := addUser(t, ctx, s, "siteadmin")
+	must[store.User](t)(s.ReplaceRoles(ctx, scoped.ID, []store.RoleAssignment{{Role: "admin", SiteID: &siteOne}}))
+	if n := must[int](t)(s.CountActiveAdmins(ctx)); n != 1 {
+		t.Errorf("%d administrators counted with a site administrator", n)
+	}
 }
 
 func TestSessions(t *testing.T) {
@@ -680,7 +686,7 @@ func TestSessions(t *testing.T) {
 }
 
 func TestTokens(t *testing.T) {
-	ctx, _, s := start(t)
+	ctx, d, s := start(t)
 	token := must[store.Token](t)
 	u, other := addUser(t, ctx, s, "kate"), addUser(t, ctx, s, "liam")
 	t0 := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
@@ -770,6 +776,47 @@ func TestTokens(t *testing.T) {
 		t.Errorf("revoked at %s, want the first time", got.RevokedAt)
 	}
 	wantErr(t, "revoke unknown", s.RevokeToken(ctx, uuid.New(), t0), store.ErrNotFound)
+	// LockToken makes a second reader wait for the first transaction and then
+	// see its change: two revokes take turns (PR #143 review).
+	locked, release := make(chan struct{}), make(chan struct{})
+	first := make(chan error, 1)
+	go func() {
+		first <- s.InTx(ctx, func(q *store.Queries, _ pgx.Tx) error {
+			if _, err := q.LockToken(ctx, c.ID); err != nil {
+				return err
+			}
+			close(locked)
+			<-release
+			return q.RevokeToken(ctx, c.ID, t0)
+		})
+	}()
+	<-locked
+	second := make(chan store.Token, 1)
+	go func() {
+		_ = s.InTx(ctx, func(q *store.Queries, _ pgx.Tx) error {
+			row, err := q.LockToken(ctx, c.ID)
+			second <- row
+			return err
+		})
+	}()
+	waited := true
+	var got store.Token
+	select {
+	case got = <-second:
+		waited = false
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	ok(t, <-first)
+	if waited {
+		got = <-second
+	}
+	if !waited || got.RevokedAt == nil {
+		t.Errorf("second LockToken: waited %v, revoked_at %v", waited, got.RevokedAt)
+	}
+	c.RevokedAt = nil
+	_, err = d.Owner.Exec(ctx, `UPDATE onm.api_token SET revoked_at = NULL WHERE id = $1`, c.ID)
+	ok(t, err)
 	_, err = s.LookupToken(ctx, n.Hash, t0)
 	wantErr(t, "revoked token", err, store.ErrNotFound)
 	if wrote := must[bool](t)(s.MarkTokenUsed(ctx, a.ID, t0.Add(time.Hour), netip.Addr{})); wrote {

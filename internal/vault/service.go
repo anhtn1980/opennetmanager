@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -73,7 +74,8 @@ func (s *Service) Store(ctx context.Context, purpose Purpose, plaintext []byte) 
 }
 
 // Open decrypts an entry of the given purpose. It writes the audit record of
-// reason first and returns the plaintext only if that succeeded; the caller
+// reason first and returns the plaintext only if that succeeded; an entry that
+// is missing or has another purpose is recorded as denied. The caller
 // zeroes the result with Zero when done (SEC-015).
 func (s *Service) Open(ctx context.Context, id uuid.UUID, purpose Purpose, reason Reason) ([]byte, error) {
 	if err := reason.check(); err != nil {
@@ -84,6 +86,14 @@ func (s *Service) Open(ctx context.Context, id uuid.UUID, purpose Purpose, reaso
 		err = ErrNotFound
 	}
 	if err != nil {
+		// A failed attempt is recorded too, with the purpose that was asked for.
+		outcome := "error"
+		if errors.Is(err, ErrNotFound) {
+			outcome = "denied"
+		}
+		if auditErr := s.audit.Write(ctx, record(Entry{ID: id, Purpose: purpose}, reason, outcome)); auditErr != nil {
+			return nil, errors.Join(err, fmt.Errorf("vault: audit: %w", auditErr))
+		}
 		return nil, err
 	}
 	plain, openErr := s.decrypt(e)
@@ -104,7 +114,7 @@ func (s *Service) Open(ctx context.Context, id uuid.UUID, purpose Purpose, reaso
 func record(e Entry, r Reason, outcome string) audit.Record {
 	details, _ := json.Marshal(struct {
 		Purpose  Purpose    `json:"purpose"`
-		Version  int32      `json:"version"`
+		Version  int32      `json:"version,omitempty"`
 		JobRunID *uuid.UUID `json:"job_run_id,omitempty"`
 	}{e.Purpose, e.Version, r.JobRunID})
 	id := e.ID
@@ -189,9 +199,19 @@ func (s *Service) Rewrap(ctx context.Context) (RewrapReport, error) {
 	return rep, err
 }
 
-// VerifyReport counts the entries Verify looked at.
+// VerifyReport counts the entries Verify looked at. Canaries counts the
+// key-check entries among OK.
 type VerifyReport struct {
-	Total, OK, Failed, External int
+	Total, OK, Failed, External, Canaries int
+}
+
+// canaryText is the known plaintext of the key-check entry.
+const canaryText = "onm-vault-key-check-v1"
+
+// StoreCanary writes a key-check entry (OQ-M1-09). Call it once, when the
+// vault has none, so that a restore can be checked against stored data.
+func (s *Service) StoreCanary(ctx context.Context) (uuid.UUID, error) {
+	return s.Store(ctx, PurposeSystemCanary, []byte(canaryText))
 }
 
 // Verify decrypts every local entry with the configured keys and counts the
@@ -207,12 +227,18 @@ func (s *Service) Verify(ctx context.Context, reason Reason) (VerifyReport, erro
 			return nil
 		}
 		plain, err := s.decrypt(e)
+		if err == nil && e.Purpose == PurposeSystemCanary && !bytes.Equal(plain, []byte(canaryText)) {
+			err = errors.New("vault: key-check entry does not hold the known text")
+		}
 		Zero(plain)
 		if err != nil {
 			rep.Failed++
 			return nil
 		}
 		rep.OK++
+		if e.Purpose == PurposeSystemCanary {
+			rep.Canaries++
+		}
 		return nil
 	})
 	if err != nil {

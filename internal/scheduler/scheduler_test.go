@@ -46,6 +46,11 @@ func TestCheckParams(t *testing.T) {
 		`{"hosts":[{"auth_key":"` + word + `"}]}`,
 		`{"url":"https://admin:` + word + `@example.net/"}`,
 		`{"note":"token=` + word + `"}`,
+		`{"command":"snmpwalk -v2c -c ` + word + ` 10.0.0.1"}`,
+		`{"command":"snmpget -v3 -u ops -A` + word + ` 10.0.0.1"}`,
+		`{"lines":["snmp-server community ` + word + ` RO"]}`,
+		`{"lines":["enable secret 5 ` + word + `"]}`,
+		`{"lines":["username ops privilege 15 password 7 ` + word + `"]}`,
 	}
 	for _, p := range secret {
 		if err := CheckParams(json.RawMessage(p)); !errors.Is(err, ErrSecretInParams) {
@@ -90,6 +95,23 @@ func TestErrorText(t *testing.T) {
 	got := ErrorText("dial failed: password=" + word)
 	if strings.Contains(got, word) {
 		t.Errorf("not redacted: %q", got)
+	}
+	for _, in := range []string{
+		"snmpwalk -v2c -c " + word + " 10.0.0.1: timeout",
+		"snmpbulkwalk -v3 -l authPriv -u ops -a SHA -A " + word + " -x AES -X " + word + " 10.0.0.1",
+		"rejected line: snmp-server community " + word + " RO",
+		"rejected line: enable secret 5 " + word,
+		"rejected line: snmp-server user ops g1 v3 auth sha " + word + " priv aes 128 " + word,
+	} {
+		if got := ErrorText(in); strings.Contains(got, word) || !strings.Contains(got, "[REDACTED]") {
+			t.Errorf("CLI credential kept: %q", got)
+		}
+	}
+	if got := ErrorText("snmp-server community [REDACTED] RO"); got != "snmp-server community [REDACTED] RO" {
+		t.Errorf("placeholder changed: %q", got)
+	}
+	if got := ErrorText("snmpwalk 10.0.0.1: timeout after 3 retries"); got != "snmpwalk 10.0.0.1: timeout after 3 retries" {
+		t.Errorf("plain error changed: %q", got)
 	}
 	long := strings.Repeat("é", 5000)
 	got = ErrorText(long)

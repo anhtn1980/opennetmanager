@@ -23,16 +23,19 @@ type row struct {
 	hash     []byte
 	status   int
 	response []byte
+	claim    time.Time
 }
 
 // memStore is an in-memory Store with the same claim semantics as the table.
 type memStore struct {
-	mu   sync.Mutex
-	rows map[string]row
-	fail error
+	mu         sync.Mutex
+	rows       map[string]row
+	fail       error
+	finishFail error
+	abandoned  int
 }
 
-func (m *memStore) Begin(_ context.Context, principal, key string, hash []byte, _ time.Time) (store.Entry, bool, error) {
+func (m *memStore) Begin(_ context.Context, principal, key string, hash []byte, now time.Time) (store.Entry, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {
@@ -44,23 +47,32 @@ func (m *memStore) Begin(_ context.Context, principal, key string, hash []byte, 
 	if r, ok := m.rows[principal+"\x00"+key]; ok {
 		return store.Entry{RequestHash: r.hash, Status: r.status, Response: r.response}, false, nil
 	}
-	m.rows[principal+"\x00"+key] = row{hash: hash}
-	return store.Entry{}, true, nil
+	m.rows[principal+"\x00"+key] = row{hash: hash, claim: now}
+	return store.Entry{ClaimedAt: now}, true, nil
 }
 
-func (m *memStore) Finish(_ context.Context, principal, key string, status int, body []byte) error {
+func (m *memStore) Finish(_ context.Context, principal, key string, claimedAt time.Time, status int, body []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.finishFail != nil {
+		return m.finishFail
+	}
 	r := m.rows[principal+"\x00"+key]
+	if !r.claim.Equal(claimedAt) {
+		return io.ErrUnexpectedEOF
+	}
 	r.status, r.response = status, body
 	m.rows[principal+"\x00"+key] = r
 	return nil
 }
 
-func (m *memStore) Abandon(_ context.Context, principal, key string) error {
+func (m *memStore) Abandon(_ context.Context, principal, key string, claimedAt time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.rows, principal+"\x00"+key)
+	if r := m.rows[principal+"\x00"+key]; r.status == 0 && r.claim.Equal(claimedAt) {
+		delete(m.rows, principal+"\x00"+key)
+		m.abandoned++
+	}
 	return nil
 }
 
@@ -257,5 +269,14 @@ func TestStoreFailure(t *testing.T) {
 	hs.store.fail = io.ErrUnexpectedEOF
 	if w := hs.post("user:a", "key-00000009", "/api/v1/scopes", `{}`); w.Code != 500 || hs.calls != 0 {
 		t.Fatalf("store down: %d calls %d", w.Code, hs.calls)
+	}
+	// A request that succeeded keeps its key even when its response cannot be
+	// stored, so that a retry does not run it again.
+	hs.store.fail, hs.store.finishFail = nil, io.ErrUnexpectedEOF
+	if w := hs.post("user:a", "key-00000010", "/api/v1/scopes", `{}`); w.Code != 201 || hs.calls != 1 {
+		t.Fatalf("finish failed: %d calls %d", w.Code, hs.calls)
+	}
+	if w := hs.post("user:a", "key-00000010", "/api/v1/scopes", `{}`); w.Code != 409 || hs.calls != 1 || hs.store.abandoned != 0 {
+		t.Fatalf("retry after a failed finish: %d calls %d abandoned %d", w.Code, hs.calls, hs.store.abandoned)
 	}
 }

@@ -122,11 +122,9 @@ func request(t *testing.T, token, password string, site map[string]string) strin
 // TestSetupVertical drives the production handler chain from a fresh
 // database: status, refusals, completion, status again, and 410 afterwards
 // (SEC-007, SEC-023, SEC-040).
-func TestSetupVertical(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-	defer cancel()
-	db := testdb.New(t)
-
+// startSetup seeds a setup token and starts the server on db.
+func startSetup(t *testing.T, ctx context.Context, db *testdb.DB) (client, string) {
+	t.Helper()
 	// The server prints the token on start and keeps only its digest. The
 	// digest is seeded here because this package may not import the setup
 	// service; the start itself is tested in internal/app.
@@ -156,6 +154,42 @@ func TestSetupVertical(t *testing.T) {
 	}
 	t.Cleanup(a.Close)
 	c := client{t: t, h: a.Handler()}
+	return c, token
+}
+
+// The site rename and its site.updated record are written together: when the
+// record cannot be written, site #1 keeps its seeded name.
+func TestSetupRenameIsAtomic(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	db := testdb.New(t)
+	c, token := startSetup(t, ctx, db)
+	var before string
+	if err := db.Owner.QueryRow(ctx, `SELECT name FROM onm.site WHERE id = '00000000-0000-7000-8000-000000000001'`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Owner.Exec(ctx, `CREATE FUNCTION onm.test_refuse() RETURNS trigger LANGUAGE plpgsql AS
+		$$BEGIN RAISE EXCEPTION 'refused by test'; END$$;
+		CREATE TRIGGER test_refuse_site_updated BEFORE INSERT ON onm.audit_record
+		FOR EACH ROW WHEN (NEW.action = 'site.updated') EXECUTE FUNCTION onm.test_refuse()`); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, c.do(http.MethodPost, "/api/v1/setup", request(t, token, adminSecret, map[string]string{"name": "Head office"}), ""), 201, "")
+	var after string
+	if err := db.Owner.QueryRow(ctx, `SELECT name FROM onm.site WHERE id = '00000000-0000-7000-8000-000000000001'`).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Errorf("site #1 renamed to %q without its audit record", after)
+	}
+}
+
+func TestSetupVertical(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	db := testdb.New(t)
+
+	c, token := startSetup(t, ctx, db)
 
 	w := c.do(http.MethodGet, "/api/v1/setup", "", "")
 	if body := expect(t, w, 200, ""); len(body) != 1 || body["setup_required"] != true {

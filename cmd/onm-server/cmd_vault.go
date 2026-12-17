@@ -62,7 +62,9 @@ func verifyVault(ctx context.Context, repo vault.Repository, sink vault.AuditSin
 		fmt.Fprintln(stderr, "onm-server vault verify: some entries do not decrypt with this master key")
 		return 1
 	case rep.Total == 0:
-		fmt.Fprintln(stdout, "The vault is empty, so the master key could not be checked against stored data.")
+		fmt.Fprintln(stdout, "The vault is empty, so the master key could not be checked against stored data. The server writes a key-check entry when it starts.")
+	case rep.Canaries == 0:
+		fmt.Fprintln(stdout, "No key-check entry was found. The server writes one when it starts.")
 	}
 	return 0
 }

@@ -25,6 +25,10 @@ type Deps struct {
 	Audit    *audit.Writer
 	Settings *settings.Service
 	Metrics  *metrics.Registry
+
+	// TLSFingerprint returns the fingerprint of the certificate the HTTPS
+	// server presents, or "" before the server exists. Nil when there is none.
+	TLSFingerprint func() string
 }
 
 // StartupDeps supplies configuration needed for privileged startup checks.

@@ -26,7 +26,8 @@ import (
 	"github.com/anhtn1980/opennetmanager/internal/audit"
 )
 
-// Purpose says what a secret is for. The set matches the CHECK of migration 0005.
+// Purpose says what a secret is for. The set matches the CHECK of migrations
+// 0005 and 0009.
 type Purpose string
 
 // The purposes of SPEC-001 §4.4.
@@ -36,12 +37,17 @@ const (
 	PurposeMFATOTP             Purpose = "mfa_totp"
 	PurposeConfigUnredactedKey Purpose = "config_unredacted_key"
 	PurposePluginSecret        Purpose = "plugin_secret"
+	// PurposeSystemCanary is the key-check entry: a known plaintext written at
+	// first start, so that vault verify can check the master key even when no
+	// other secret is stored yet (OQ-M1-09, ADR-017).
+	PurposeSystemCanary Purpose = "system_canary"
 )
 
 // Valid reports whether p is one of the purposes.
 func (p Purpose) Valid() bool {
 	switch p {
-	case PurposeDeviceCredential, PurposeNotificationSecret, PurposeMFATOTP, PurposeConfigUnredactedKey, PurposePluginSecret:
+	case PurposeDeviceCredential, PurposeNotificationSecret, PurposeMFATOTP, PurposeConfigUnredactedKey, PurposePluginSecret,
+		PurposeSystemCanary:
 		return true
 	}
 	return false
