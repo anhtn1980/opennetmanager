@@ -1,0 +1,10 @@
+{
+  "title": "Trang chủ",
+  "signedInAs": "Người đang đăng nhập",
+  "username": "Tên đăng nhập",
+  "version": "Phiên bản máy chủ",
+  "fingerprint": "Dấu vân tay chứng chỉ TLS (SHA-256)",
+  "noFingerprint": "Không có: máy chủ này không tự phục vụ TLS.",
+  "infoFailedTitle": "Không lấy được thông tin máy chủ",
+  "infoFailedBody": "Không tải được phiên bản và chứng chỉ của máy chủ."
+}

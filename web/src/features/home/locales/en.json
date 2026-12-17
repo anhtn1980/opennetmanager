@@ -1,0 +1,10 @@
+{
+  "title": "Home",
+  "signedInAs": "Signed in as",
+  "username": "Username",
+  "version": "Server version",
+  "fingerprint": "TLS certificate fingerprint (SHA-256)",
+  "noFingerprint": "Not reported: this server is not serving TLS itself.",
+  "infoFailedTitle": "Server details are unavailable",
+  "infoFailedBody": "The server version and certificate could not be loaded."
+}
