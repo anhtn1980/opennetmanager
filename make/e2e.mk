@@ -31,7 +31,10 @@ e2e-logs:
 e2e-down:
 	$(E2E_ENV) sh $(E2E_DIR)/stack.sh down
 
-# Removes the stack whether the test passed or not, and keeps the test's result.
+# Removes the stack whether start-up or the test failed, and keeps the first
+# failure's status: a failed start may already have left firewall rules or
+# containers behind.
 e2e: e2e-install
-	$(MAKE) e2e-up
-	status=0; $(MAKE) e2e-test || status=$$?; $(MAKE) e2e-down; exit $$status
+	status=0; $(MAKE) e2e-up || status=$$?; \
+	if [ "$$status" = 0 ]; then $(MAKE) e2e-test || status=$$?; fi; \
+	$(MAKE) e2e-down; exit $$status

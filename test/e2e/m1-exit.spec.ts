@@ -34,7 +34,9 @@ async function signIn(page: Page) {
   await expect(page).toHaveURL(/\/$/);
 }
 
-const language = (page: Page) => page.getByLabel(/^(Language|Ngôn ngữ)$/);
+// The select sits inside its <label>, so its accessible name is the label
+// text followed by the selected option ("Language English").
+const language = (page: Page) => page.getByRole('combobox', { name: /^(Language|Ngôn ngữ)(\s|$)/ });
 
 test.describe.configure({ mode: 'serial' });
 
