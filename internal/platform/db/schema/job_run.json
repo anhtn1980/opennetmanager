@@ -1,0 +1,209 @@
+{
+  "table": "job_run",
+  "columns": [
+    {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "job_id",
+      "type": "uuid",
+      "nullable": true
+    },
+    {
+      "name": "site_id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "collector_id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "kind",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "status",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "priority",
+      "type": "smallint",
+      "nullable": false,
+      "default": "100"
+    },
+    {
+      "name": "run_after",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    },
+    {
+      "name": "attempt",
+      "type": "smallint",
+      "nullable": false,
+      "default": "0"
+    },
+    {
+      "name": "max_attempts",
+      "type": "smallint",
+      "nullable": false
+    },
+    {
+      "name": "lease_owner",
+      "type": "text",
+      "nullable": true
+    },
+    {
+      "name": "lease_expires_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "started_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "finished_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "params",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'{}'::jsonb"
+    },
+    {
+      "name": "progress",
+      "type": "jsonb",
+      "nullable": true
+    },
+    {
+      "name": "stats",
+      "type": "jsonb",
+      "nullable": true
+    },
+    {
+      "name": "error",
+      "type": "text",
+      "nullable": true
+    },
+    {
+      "name": "requested_by",
+      "type": "uuid",
+      "nullable": true
+    },
+    {
+      "name": "correlation_id",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "dedupe_key",
+      "type": "text",
+      "nullable": true
+    },
+    {
+      "name": "cancel_requested_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "ck_job_run__attempt",
+      "type": "check",
+      "definition": "CHECK ((attempt >= 0))"
+    },
+    {
+      "name": "ck_job_run__error",
+      "type": "check",
+      "definition": "CHECK ((char_length(error) <= 4000))"
+    },
+    {
+      "name": "ck_job_run__kind",
+      "type": "check",
+      "definition": "CHECK ((kind = ANY (ARRAY['discovery.scope'::text, 'discovery.device'::text, 'poll.availability'::text, 'poll.interfaces'::text, 'poll.health'::text, 'sightings.l2l3'::text, 'config.backup'::text, 'notify.deliver'::text, 'maintenance.retention'::text, 'maintenance.rollup'::text, 'maintenance.partitions'::text, 'report.generate'::text])))"
+    },
+    {
+      "name": "ck_job_run__max_attempts",
+      "type": "check",
+      "definition": "CHECK ((max_attempts >= 1))"
+    },
+    {
+      "name": "ck_job_run__status",
+      "type": "check",
+      "definition": "CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'succeeded'::text, 'failed'::text, 'cancelled'::text, 'timed_out'::text])))"
+    },
+    {
+      "name": "fk_job_run__collector_id",
+      "type": "foreign_key",
+      "definition": "FOREIGN KEY (collector_id) REFERENCES onm.collector(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "fk_job_run__job_id",
+      "type": "foreign_key",
+      "definition": "FOREIGN KEY (job_id) REFERENCES onm.job(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "fk_job_run__requested_by",
+      "type": "foreign_key",
+      "definition": "FOREIGN KEY (requested_by) REFERENCES onm.app_user(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "fk_job_run__site_id",
+      "type": "foreign_key",
+      "definition": "FOREIGN KEY (site_id) REFERENCES onm.site(id) ON DELETE RESTRICT"
+    },
+    {
+      "name": "job_run_pkey",
+      "type": "primary_key",
+      "definition": "PRIMARY KEY (id)"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "ix_job_run__dequeue",
+      "definition": "CREATE INDEX ix_job_run__dequeue ON onm.job_run USING btree (collector_id, priority, run_after) WHERE (status = 'queued'::text)"
+    },
+    {
+      "name": "ix_job_run__finished",
+      "definition": "CREATE INDEX ix_job_run__finished ON onm.job_run USING btree (finished_at) WHERE (finished_at IS NOT NULL)"
+    },
+    {
+      "name": "ix_job_run__job",
+      "definition": "CREATE INDEX ix_job_run__job ON onm.job_run USING btree (job_id, created_at DESC)"
+    },
+    {
+      "name": "ix_job_run__lease",
+      "definition": "CREATE INDEX ix_job_run__lease ON onm.job_run USING btree (lease_expires_at) WHERE (status = 'running'::text)"
+    },
+    {
+      "name": "job_run_pkey",
+      "definition": "CREATE UNIQUE INDEX job_run_pkey ON onm.job_run USING btree (id)"
+    },
+    {
+      "name": "ux_job_run__dedupe_key",
+      "definition": "CREATE UNIQUE INDEX ux_job_run__dedupe_key ON onm.job_run USING btree (dedupe_key) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]))"
+    }
+  ]
+}
