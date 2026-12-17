@@ -333,8 +333,8 @@ func TestCompositionImports(t *testing.T) {
 		{"internal/app/app.go", pgx, "", "R5"},
 		{"internal/app/deps.go", pgx, "", ""},
 		{"internal/app/deps.go", "database/sql", "", "R5"},
-		{"internal/app/mount_settings.go", pool, "", "R5"},
-		{"internal/app/mount_settings.go", fixtureModule + "/" + httpx, httpx, "R1"},
+		{"internal/app/mount_unlisted.go", pool, "", "R5"},
+		{"internal/app/mount_unlisted.go", fixtureModule + "/" + httpx, httpx, "R1"},
 	} {
 		got := r.check("internal/app", tc.path, tc.imp, tc.local)
 		if tc.want == "" && len(got) != 0 || tc.want != "" && (len(got) != 1 || got[0].Rule != tc.want) {
