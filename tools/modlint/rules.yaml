@@ -81,3 +81,12 @@ composition:
     - internal/auth/token
   internal/app/chain_authz.go:
     - internal/api/httpx
+  internal/app/mount_auth.go:
+    - internal/api/authn
+    - internal/api/handlers/auth
+    - internal/api/httpx
+    - internal/auth/password
+    - internal/auth/session
+    - internal/auth/store
+    - internal/auth/throttle
+    - github.com/jackc/pgx/v5
