@@ -1,0 +1,13 @@
+{
+  "name": "onm-e2e",
+  "private": true,
+  "description": "End-to-end test of the M1 exit demo against the Compose deployment (CARD-M1-48). Not shipped.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}
