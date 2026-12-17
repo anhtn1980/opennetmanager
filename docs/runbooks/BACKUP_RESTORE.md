@@ -11,7 +11,7 @@ A backup has two parts, and they are kept apart:
 
 | Part | What it holds | Where it goes |
 |---|---|---|
-| Database archive `onm.dump.gpg` | Everything in PostgreSQL: users, roles, settings, audit records, and the vault entries, whose secrets are encrypted under the master key. A `pg_dump` custom-format archive, encrypted with a **backup passphrase**. | The backup share. |
+| Database archive `onm-<time>-<pid>.dump.gpg` and its checksum `onm-<time>-<pid>.dump.gpg.sha256` | Everything in PostgreSQL: users, roles, settings, audit records, and the vault entries, whose secrets are encrypted under the master key. A `pg_dump` custom-format archive, encrypted with a **backup passphrase**. | The backup share. |
 | Master key `onm-master-key` | `deploy/compose/secrets/master_key`, the key that decrypts the vault. | Somewhere else: offline media in a safe, or a password manager. **Never on the same share as the archive.** |
 
 The backup passphrase is not the master key and is not stored with either part (keep it in the password manager). Someone who gets the archive alone cannot read it; someone who gets the archive and its passphrase can read the database but not the stored device credentials; only the master key opens those (SEC-066).
@@ -43,21 +43,30 @@ passphrase_file=$HOME/.onm-backup-passphrase   # mode 0600; the passphrase also 
    mkdir -p "$backup_dir" "$key_dir"
    ```
 
-2. Dump the database. The server keeps running; `pg_dump` takes a consistent snapshot.
+2. Name this backup after the time it starts and the shell's process id, so that each run, even two started in the same second, writes new files and older archives stay. Stop if the name is taken, before any plain dump is written:
 
    ```sh
-   $compose exec -T postgres pg_dump -U postgres -d onm --format=custom > "$backup_dir/onm.dump"
+   name="$backup_dir/onm-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+   [ ! -e "$name.dump" ] && [ ! -e "$name.dump.gpg" ] || { echo "$name exists" >&2; exit 1; }
    ```
 
-3. Encrypt the dump with the backup passphrase, remove the plain dump, and record a checksum:
+3. Dump the database. The server keeps running; `pg_dump` takes a consistent snapshot.
 
    ```sh
-   gpg --batch --yes --pinentry-mode loopback --passphrase-file "$passphrase_file" --symmetric --cipher-algo AES256 --output "$backup_dir/onm.dump.gpg" "$backup_dir/onm.dump"
-   rm "$backup_dir/onm.dump"
-   sha256sum "$backup_dir/onm.dump.gpg" > "$backup_dir/onm.dump.gpg.sha256"
+   $compose exec -T postgres pg_dump -U postgres -d onm --format=custom > "$name.dump"
    ```
 
-4. Copy the master key to its own place (it is readable only by the server user, so this needs `sudo`):
+4. Encrypt the dump with the backup passphrase, remove the plain dump, and record a checksum:
+
+   ```sh
+   gpg --batch --pinentry-mode loopback --passphrase-file "$passphrase_file" --symmetric --cipher-algo AES256 --output "$name.dump.gpg" "$name.dump"
+   rm "$name.dump"
+   sha256sum "$name.dump.gpg" > "$name.dump.gpg.sha256"
+   ```
+
+   Without `--yes`, `gpg` refuses to overwrite an existing archive. The checksum catches a damaged copy; it sits next to the archive, so it does not prove that nobody changed both. The encryption does: `gpg` refuses an archive that was altered (Restore, step 4).
+
+5. Copy the master key to its own place (it is readable only by the server user, so this needs `sudo`):
 
    ```sh
    sudo install -m 0600 -o "$(id -u)" -g "$(id -g)" deploy/compose/secrets/master_key "$key_dir/onm-master-key"
@@ -65,15 +74,25 @@ passphrase_file=$HOME/.onm-backup-passphrase   # mode 0600; the passphrase also 
 
    The master key changes only when you replace it, so this copy stays valid until then; copy it again after any change (see [MASTER_KEY.md](MASTER_KEY.md)). Check that you can read the copy back before you rely on it.
 
-5. Check the modes: `ls -l "$backup_dir" "$key_dir"` shows `-rw-------` for every file.
+6. Check the modes: `ls -l "$backup_dir" "$key_dir"` shows `-rw-------` for every file.
 
-Keep several archives (for example daily for a week and weekly for a month); this page does not rotate them.
+Keep several archives (for example daily for a week and weekly for a month). Each run adds three files; this page does not delete old ones.
 
 ## Restore
 
-These steps rebuild the deployment on a new host, or on the same host after `docker compose down --volumes`. They need the archive, its checksum, its passphrase and the master key.
+These steps rebuild the deployment on a new host, or on the same host after `docker compose down --volumes`. They need an archive, its checksum, its passphrase and the master key.
 
 1. Install the same version as the archive (INSTALL.md, steps 1 to 3: get the source, `make image`, `sudo deploy/compose/bootstrap-secrets.sh`). Do **not** start the stack yet: a server that starts on an empty database runs first-run setup and writes a new key-check entry.
+
+   On the same host, `deploy/compose/secrets/` still holds the old files, and `bootstrap-secrets.sh` refuses to overwrite any of them. Move them out of the source tree first, keep the directory's `.gitignore` so that Git never picks up the new secrets, and delete the old files only after the checks under Verify have passed:
+
+   ```sh
+   old=/root/onm-secrets-before-restore-$(date -u +%Y%m%dT%H%M%SZ)
+   sudo mv deploy/compose/secrets "$old"
+   sudo mkdir -m 0700 deploy/compose/secrets
+   sudo cp "$old/.gitignore" deploy/compose/secrets/
+   sudo deploy/compose/bootstrap-secrets.sh
+   ```
 
 2. Put the backed-up master key in place of the one `bootstrap-secrets.sh` generated:
 
@@ -81,20 +100,34 @@ These steps rebuild the deployment on a new host, or on the same host after `doc
    sudo install -m 0400 -o 65532 -g 65532 "$key_dir/onm-master-key" deploy/compose/secrets/master_key
    ```
 
-3. Check the archive and start PostgreSQL alone. Its first start creates the `onm_*` roles with the new passwords.
+3. Choose the archive (here the newest) and check it:
 
    ```sh
-   sha256sum -c "$backup_dir/onm.dump.gpg.sha256"
+   archive=$(ls -t "$backup_dir"/onm-*.dump.gpg | head -n 1)
+   sha256sum -c "$archive.sha256"
+   ```
+
+4. Check that the archive decrypts and has not been altered. `gpg` checks the archive's integrity only at the end, after it has written out the data, and in a pipe the shell reports only the last command's status. So decrypt once without keeping anything, and go on only if this exits 0:
+
+   ```sh
+   gpg --batch --pinentry-mode loopback --passphrase-file "$passphrase_file" --decrypt "$archive" > /dev/null
+   ```
+
+   A message such as `encrypted message has been manipulated` or `decryption failed`, or any non-zero exit status, means: stop and take another archive.
+
+5. Start PostgreSQL alone. Its first start creates the `onm_*` roles with the new passwords.
+
+   ```sh
    $compose up -d --wait postgres
    ```
 
-4. Decrypt the archive straight into `pg_restore`, so the plain dump never touches the disk:
+6. Decrypt the archive straight into `pg_restore`, so the plain dump never touches the disk:
 
    ```sh
-   gpg --batch --pinentry-mode loopback --passphrase-file "$passphrase_file" --decrypt "$backup_dir/onm.dump.gpg" | $compose exec -T postgres pg_restore -U postgres -d onm --exit-on-error
+   gpg --batch --pinentry-mode loopback --passphrase-file "$passphrase_file" --decrypt "$archive" | $compose exec -T postgres pg_restore -U postgres -d onm --exit-on-error
    ```
 
-5. Start the server. It applies any migration newer than the archive (forward only) and then serves.
+7. Start the server. It applies any migration newer than the archive (forward only) and then serves.
 
    ```sh
    $compose up -d onm-server

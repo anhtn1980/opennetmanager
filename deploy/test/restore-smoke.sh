@@ -70,6 +70,8 @@ stack() {
 	mkdir -p "$dir/initdb"
 	cp "$repo/deploy/compose/compose.yaml" "$repo/deploy/compose/bootstrap-secrets.sh" "$dir/"
 	cp "$repo/deploy/compose/initdb/10-onm-roles.sh" "$dir/initdb/"
+	mkdir -p "$dir/secrets"
+	cp "$repo/deploy/compose/secrets/.gitignore" "$dir/secrets/"
 	# Readable by the container users whatever the umask was (the backup
 	# step sets 077).
 	chmod 0755 "$dir" "$dir/initdb" "$dir/initdb/10-onm-roles.sh" "$dir/bootstrap-secrets.sh"
@@ -184,23 +186,38 @@ secrets=$work/original/secrets
 # Runbook commands, as written there.
 run umask 077
 run mkdir -p "$backup_dir" "$key_dir"
-echo "+ $compose exec -T postgres pg_dump -U postgres -d onm --format=custom > \"$backup_dir/onm.dump\""
-$compose exec -T postgres pg_dump -U postgres -d onm --format=custom > "$backup_dir/onm.dump"
-run gpg --batch --yes --pinentry-mode loopback --passphrase-file "$passphrase_file" \
-	--symmetric --cipher-algo AES256 --output "$backup_dir/onm.dump.gpg" "$backup_dir/onm.dump"
-run rm "$backup_dir/onm.dump"
-run sha256sum "$backup_dir/onm.dump.gpg"
-echo "+ sha256sum \"$backup_dir/onm.dump.gpg\" > \"$backup_dir/onm.dump.gpg.sha256\""
-sha256sum "$backup_dir/onm.dump.gpg" > "$backup_dir/onm.dump.gpg.sha256"
+# backup NAME: steps 3 and 4 of the runbook for one archive.
+backup() {
+	echo "+ $compose exec -T postgres pg_dump -U postgres -d onm --format=custom > \"$1.dump\""
+	$compose exec -T postgres pg_dump -U postgres -d onm --format=custom > "$1.dump"
+	run gpg --batch --pinentry-mode loopback --passphrase-file "$passphrase_file" \
+		--symmetric --cipher-algo AES256 --output "$1.dump.gpg" "$1.dump"
+	run rm "$1.dump"
+	echo "+ sha256sum \"$1.dump.gpg\" > \"$1.dump.gpg.sha256\""
+	sha256sum "$1.dump.gpg" > "$1.dump.gpg.sha256"
+}
+# A first run, then the runbook's own name: a second run must keep the first.
+first="$backup_dir/onm-20000101T000000Z"
+backup "$first"
+echo "+ name=\"\$backup_dir/onm-\$(date -u +%Y%m%dT%H%M%SZ)-\$\$\""
+name="$backup_dir/onm-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+[ ! -e "$name.dump" ] && [ ! -e "$name.dump.gpg" ] || fail "$name exists"
+backup "$name"
+[ -s "$first.dump.gpg" ] && [ -s "$first.dump.gpg.sha256" ] || fail "a second backup removed the first"
+set -- "$backup_dir"/onm-*.dump.gpg
+[ "$#" = 2 ] || fail "want two archives in $backup_dir, have $#"
+pass "a second backup run keeps the first archive"
+# The first archive must stay older than the second for "ls -t" in the restore.
+touch -d '2000-01-01 00:00:00' "$first.dump.gpg"
 run $sudo install -m 0600 -o "$(id -u)" -g "$(id -g)" "$secrets/master_key" "$key_dir/onm-master-key"
 
-for f in "$backup_dir/onm.dump.gpg" "$backup_dir/onm.dump.gpg.sha256" "$key_dir/onm-master-key"; do
+for f in "$name.dump.gpg" "$name.dump.gpg.sha256" "$key_dir/onm-master-key"; do
 	mode=$(stat -c %a "$f")
 	[ "$mode" = 600 ] || fail "$f has mode $mode, want 600"
 	pass "$(basename "$f") mode 0600"
 done
-[ ! -e "$backup_dir/onm.dump" ] || fail "the unencrypted dump was left behind"
-if gpg --batch --list-packets "$backup_dir/onm.dump.gpg" 2>/dev/null | grep -q 'literal data'; then
+[ ! -e "$name.dump" ] || fail "the unencrypted dump was left behind"
+if gpg --batch --list-packets "$name.dump.gpg" 2>/dev/null | grep -q 'literal data'; then
 	fail "the archive opened without the passphrase"
 fi
 pass "the archive does not open without its passphrase"
@@ -208,8 +225,34 @@ if cmp -s "$passphrase_file" "$key_dir/onm-master-key"; then fail "the passphras
 pass "the archive passphrase is not the master key"
 
 # --- 3. loss and restore on a "new host" -----------------------------------
+# An altered archive with a matching checksum: the integrity check of
+# Restore, step 4, must refuse it.
+tampered=$work/tampered.dump.gpg
+cp "$name.dump.gpg" "$tampered"
+size=$(stat -c %s "$tampered")
+printf '\001' | dd of="$tampered" bs=1 seek=$((size - 40)) conv=notrunc 2>/dev/null
+if gpg --batch --pinentry-mode loopback --passphrase-file "$passphrase_file" --decrypt "$tampered" >/dev/null 2>&1; then
+	fail "an altered archive passed the decryption check"
+fi
+rm -f "$tampered"
+pass "an altered archive fails the decryption check"
+
 section "lose the deployment"
 run $compose down --volumes --remove-orphans
+# Same-host restore (Restore, step 1): the old secrets are still there, so
+# bootstrap refuses until they are moved aside.
+if $sudo sh "$work/original/bootstrap-secrets.sh" >/dev/null 2>&1; then
+	fail "bootstrap-secrets.sh overwrote existing secrets"
+fi
+old=$work/secrets-before-restore
+run $sudo mv "$work/original/secrets" "$old"
+run $sudo mkdir -m 0700 "$work/original/secrets"
+run $sudo cp "$old/.gitignore" "$work/original/secrets/"
+$sudo sh "$work/original/bootstrap-secrets.sh" >/dev/null || fail "bootstrap after moving the old secrets aside"
+$sudo cmp -s "$repo/deploy/compose/secrets/.gitignore" "$work/original/secrets/.gitignore" ||
+	fail "the new secrets directory lost its .gitignore"
+pass "same host: bootstrap works once the old secrets are moved aside, .gitignore kept"
+$sudo rm -rf "$old"
 $sudo rm -rf "$work/original"
 pass "the original stack, its volumes and its secrets are gone"
 
@@ -220,10 +263,18 @@ secrets=$work/restored/secrets
 $sudo sh "$work/restored/bootstrap-secrets.sh" >/dev/null
 # Runbook commands, as written there.
 run $sudo install -m 0400 -o 65532 -g 65532 "$key_dir/onm-master-key" "$secrets/master_key"
-run sha256sum -c "$backup_dir/onm.dump.gpg.sha256"
+echo "+ archive=\$(ls -t \"\$backup_dir\"/onm-*.dump.gpg | head -n 1)"
+# Mirrors the runbook's command; the archive names are fixed, plain ASCII.
+# shellcheck disable=SC2012
+archive=$(ls -t "$backup_dir"/onm-*.dump.gpg | head -n 1)
+[ "$archive" = "$name.dump.gpg" ] || fail "newest archive is $archive, want $name.dump.gpg"
+run sha256sum -c "$archive.sha256"
+echo "+ gpg --batch --pinentry-mode loopback --passphrase-file \"$passphrase_file\" --decrypt \"$archive\" > /dev/null"
+gpg --batch --pinentry-mode loopback --passphrase-file "$passphrase_file" --decrypt "$archive" > /dev/null ||
+	fail "the archive failed the decryption check"
 run $compose up -d --wait postgres
-echo "+ gpg --batch --pinentry-mode loopback --passphrase-file \"$passphrase_file\" --decrypt \"$backup_dir/onm.dump.gpg\" | $compose exec -T postgres pg_restore -U postgres -d onm --exit-on-error"
-gpg --batch --pinentry-mode loopback --passphrase-file "$passphrase_file" --decrypt "$backup_dir/onm.dump.gpg" |
+echo "+ gpg --batch --pinentry-mode loopback --passphrase-file \"$passphrase_file\" --decrypt \"$archive\" | $compose exec -T postgres pg_restore -U postgres -d onm --exit-on-error"
+gpg --batch --pinentry-mode loopback --passphrase-file "$passphrase_file" --decrypt "$archive" |
 	$compose exec -T postgres pg_restore -U postgres -d onm --exit-on-error || fail "pg_restore failed"
 run $compose up -d onm-server
 wait_ready
