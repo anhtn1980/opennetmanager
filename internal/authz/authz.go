@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -127,25 +128,9 @@ func (t *Table) Check(ctx context.Context, pattern string, subject *Subject, vie
 	if subject == nil {
 		return Unauthenticated, nil
 	}
-	if subject.IsToken && r.permission != "self" && !slices.Contains(subject.Scopes, r.permission) {
-		return PermissionDenied, nil
-	}
-	permitted := r.permission == "self" || r.permission == "stream.subscribe"
-	for _, role := range subject.Roles {
-		if slices.Contains(t.catalogue[r.permission].Roles, role) {
-			permitted = true
-			break
-		}
-	}
-	if !permitted && r.permission == "export" && slices.Contains(subject.Roles, "viewer") {
-		var err error
-		permitted, err = viewerExport(ctx)
-		if err != nil {
-			return PermissionDenied, fmt.Errorf("read viewer export setting: %w", err)
-		}
-	}
-	if !permitted {
-		return PermissionDenied, nil
+	permitted, err := t.hasPermission(ctx, r.permission, *subject, viewerExport)
+	if err != nil || !permitted {
+		return PermissionDenied, err
 	}
 	if !r.stepUp {
 		return Allow, nil
@@ -157,4 +142,45 @@ func (t *Table) Check(ctx context.Context, pattern string, subject *Subject, vie
 		return StepUpRequired, nil
 	}
 	return Allow, nil
+}
+
+// EffectivePermissions returns the permission set advertised for a principal.
+// Operation-specific step-up still applies when a permission is exercised.
+func (t *Table) EffectivePermissions(ctx context.Context, subject Subject, viewerExport func(context.Context) (bool, error)) ([]string, error) {
+	out := make([]string, 0, len(t.catalogue))
+	for _, name := range slices.Sorted(maps.Keys(t.catalogue)) {
+		if name == "public" {
+			continue
+		}
+		ok, err := t.hasPermission(ctx, name, subject, viewerExport)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
+func (t *Table) hasPermission(ctx context.Context, name string, subject Subject, viewerExport func(context.Context) (bool, error)) (bool, error) {
+	if subject.IsToken && name != "self" && !slices.Contains(subject.Scopes, name) {
+		return false, nil
+	}
+	if name == "self" || name == "stream.subscribe" {
+		return true, nil
+	}
+	for _, role := range subject.Roles {
+		if slices.Contains(t.catalogue[name].Roles, role) {
+			return true, nil
+		}
+	}
+	if name == "export" && slices.Contains(subject.Roles, "viewer") {
+		enabled, err := viewerExport(ctx)
+		if err != nil {
+			return false, fmt.Errorf("read viewer export setting: %w", err)
+		}
+		return enabled, nil
+	}
+	return false, nil
 }
