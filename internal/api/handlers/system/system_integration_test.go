@@ -13,6 +13,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -130,8 +132,9 @@ func TestSystemOperations(t *testing.T) {
 			App:   config.DSN{Value: config.NewSecret(db.AppDSN)},
 			Maint: config.DSN{Value: config.NewSecret(db.MaintDSN)},
 		},
-		Session: config.Session{IdleTimeout: 45 * time.Minute, AbsoluteTimeout: 8 * time.Hour},
-		TLS:     config.TLS{Hosts: []string{"localhost"}},
+		Session:   config.Session{IdleTimeout: 45 * time.Minute, AbsoluteTimeout: 8 * time.Hour},
+		MasterKey: config.MasterKey{File: masterKeyFile(t)},
+		TLS:       config.TLS{Hosts: []string{"localhost"}},
 	}
 	// The default registry holds the production middleware and handlers.
 	a, err := app.New(ctx, app.Deps{Config: cfg, Logger: slog.New(slog.NewJSONHandler(logs, nil))}, app.Options{Now: time.Now})
@@ -211,4 +214,19 @@ func TestSystemOperations(t *testing.T) {
 	if again["instance_id"] != info["instance_id"] || again["tls_certificate_sha256"] != info["tls_certificate_sha256"] {
 		t.Fatalf("second call differs: %v / %v", again, info)
 	}
+}
+
+// masterKeyFile writes a random vault master key with the mode the server
+// requires (CARD-M1-15).
+func masterKeyFile(t *testing.T) string {
+	t.Helper()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "master.key")
+	if err := os.WriteFile(path, key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

@@ -12,6 +12,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -168,8 +170,9 @@ func setup(t *testing.T) (client, *testdb.DB, uuid.UUID) {
 			App:   config.DSN{Value: config.NewSecret(db.AppDSN)},
 			Maint: config.DSN{Value: config.NewSecret(db.MaintDSN)},
 		},
-		Session: config.Session{IdleTimeout: 45 * time.Minute, AbsoluteTimeout: 8 * time.Hour},
-		TLS:     config.TLS{Hosts: []string{"localhost"}},
+		Session:   config.Session{IdleTimeout: 45 * time.Minute, AbsoluteTimeout: 8 * time.Hour},
+		MasterKey: config.MasterKey{File: masterKeyFile(t)},
+		TLS:       config.TLS{Hosts: []string{"localhost"}},
 	}
 	// The default registry holds the production middleware and auth handlers.
 	a, err := app.New(ctx, app.Deps{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}, app.Options{Now: time.Now})
@@ -395,4 +398,19 @@ func TestAuthVertical(t *testing.T) {
 			t.Errorf("audit lacks %s; have %v", want, got)
 		}
 	}
+}
+
+// masterKeyFile writes a random vault master key with the mode the server
+// requires (CARD-M1-15).
+func masterKeyFile(t *testing.T) string {
+	t.Helper()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "master.key")
+	if err := os.WriteFile(path, key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
