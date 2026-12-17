@@ -93,5 +93,20 @@ composition:
   internal/app/mount_system.go:
     - internal/api/handlers/system
     - internal/api/httpx
+  internal/app/mount_setup.go:
+    - internal/api/authn
+    - internal/api/handlers/setup
+    - internal/api/httpx
+    - internal/auth/password
+    - internal/auth/session
+    - internal/auth/setup
+    - internal/auth/store
+    - internal/inventory/store
+    - github.com/jackc/pgx/v5
+  internal/app/mount_setup_test.go:
+    - internal/api/httpx
+    - internal/auth/password
+    - internal/auth/setup
+    - internal/auth/store
   cmd/onm-server/cmd_vault.go:
     - internal/vault/store
