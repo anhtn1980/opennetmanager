@@ -61,6 +61,8 @@ func TestRequestValidation(t *testing.T) {
 		{name: "charset", call: call{method: "POST", target: "/api/v1/auth/login", contentType: "Application/JSON; charset=UTF-8", body: `{"username":"a","password":"b"}`}},
 		{name: "no body expected", call: call{method: "GET", target: "/health"}},
 		{name: "valid query", call: call{method: "GET", target: "/api/v1/sites?limit=200"}},
+		{name: "uuid v7 path", call: call{method: "GET", target: "/api/v1/users/01a281c2-11ea-7a2f-af04-57a420d2b894"}},
+		{name: "uuid v4 path", call: call{method: "GET", target: "/api/v1/users/7c9e6679-7425-40de-944b-e07fc1f90ae7"}},
 		{name: "valid merge patch with null", call: call{method: "PATCH", target: "/api/v1/auth/me", contentType: mergeType, body: `{"email":null}`, header: ifMatch}},
 
 		{name: "malformed JSON", call: login(`{"username":`), code: CodeInvalidRequest},
@@ -83,6 +85,8 @@ func TestRequestValidation(t *testing.T) {
 		{name: "nested", call: call{method: "POST", target: "/api/v1/setup", contentType: jsonType, body: `{"setup_token":"0123456789abcdef","admin":{"username":"a b","display_name":"d","password":"123456789012"},"site":{"name":""}}`}, code: CodeValidationFailed, fields: []string{"/admin/username pattern", "/site/name min_length"}},
 		{name: "array item", call: call{method: "POST", target: "/api/v1/users", contentType: jsonType, body: `{"username":"abc","display_name":"d","password":"123456789012","roles":[{"role":"root","site_id":null}]}`}, code: CodeValidationFailed, fields: []string{"/roles/0/role enum"}},
 		{name: "uuid format", call: call{method: "POST", target: "/api/v1/users", contentType: jsonType, body: `{"username":"abc","display_name":"d","password":"123456789012","roles":[{"role":"viewer","site_id":"zzz"}]}`}, code: CodeValidationFailed, fields: []string{"/roles/0/site_id format"}},
+		{name: "uuid path format", call: call{method: "GET", target: "/api/v1/users/not-a-uuid"}, code: CodeInvalidRequest, fields: []string{"#/path/userId format"}},
+		{name: "uuid version 9", call: call{method: "GET", target: "/api/v1/users/01a281c2-11ea-9a2f-af04-57a420d2b894"}, code: CodeInvalidRequest, fields: []string{"#/path/userId format"}},
 		{name: "patch not nullable", call: call{method: "PATCH", target: "/api/v1/auth/me", contentType: mergeType, body: `{"display_name":null}`, header: ifMatch}, code: CodeValidationFailed, fields: []string{"/display_name type"}},
 
 		{name: "wrong media type", call: call{method: "POST", target: "/api/v1/auth/login", contentType: "text/plain", body: `{}`}, code: CodeUnsupportedMediaType},

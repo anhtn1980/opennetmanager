@@ -21,7 +21,9 @@ const (
 )
 
 func schemaOptions() []openapi3.SchemaValidationOption {
-	uuid := openapi3.NewRegexpFormatValidator(openapi3.FormatOfStringForUUIDOfRFC4122)
+	// RFC 9562 layout: the stores issue version 7 ids, which the older RFC 4122
+	// pattern (versions 1 to 5) rejects.
+	uuid := openapi3.NewRegexpFormatValidator(openapi3.FormatOfStringForUUIDOfRFC9562)
 	// The library formats the text of every schema error while it builds the
 	// error tree, with the schema and the value indented. For a small, deeply
 	// nested body that is gigabytes (SEC-018). The texts are never read here, so
