@@ -135,3 +135,5 @@ composition:
     - internal/auth/store
   cmd/onm-server/cmd_vault.go:
     - internal/vault/store
+  internal/app/startup_vault.go:
+    - internal/vault/store
