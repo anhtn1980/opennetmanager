@@ -1,0 +1,41 @@
+# Compose reference deployment (owned by CARD-M1-46; SPEC-004 SEC-013, SEC-073,
+# SEC-074, SEC-075). Required check name: "compose". Steps only call make
+# targets. No paths filters. Nothing is pushed and no repository secrets are
+# used: the deployment's secrets are generated on the runner and thrown away.
+name: ci-compose
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  compose:
+    name: compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: make image
+      - name: Generate secrets
+        run: make compose-secrets
+      - name: Start the stack
+        run: make compose-up
+      - name: Check settings, ports, /health and /ready
+        run: make compose-check
+      - name: Logs
+        if: ${{ !cancelled() }}
+        run: make compose-logs
+      - name: Tear down
+        if: ${{ always() }}
+        run: make compose-down

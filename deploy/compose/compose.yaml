@@ -1,0 +1,127 @@
+# Reference deployment: onm-server and PostgreSQL (CARD-M1-46; ADR-009;
+# SPEC-004 SEC-013, SEC-073, SEC-074, SEC-075). Details: README.md.
+#
+#   sudo ./bootstrap-secrets.sh   # once: generates secrets/ (refuses to overwrite)
+#   docker compose up -d --build
+#   docker compose logs onm-server   # setup token and TLS fingerprint
+#
+# Only the HTTPS and redirect listeners are published. PostgreSQL publishes no
+# port and sits on an internal network; the management listener (9100, /metrics)
+# is never published.
+
+name: onm
+
+services:
+  postgres:
+    image: docker.io/library/postgres:16.16-trixie@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: onm
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets:
+      - postgres_password
+      - db_owner_password
+      - db_app_password
+      - db_maint_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Runs once, when the data volume is first initialised.
+      - ./initdb/10-onm-roles.sh:/docker-entrypoint-initdb.d/10-onm-roles.sh:ro
+    # The entrypoint prepares its directories as root and then drops to the
+    # postgres user; these are the capabilities that needs.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 128m
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "onm", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+
+  onm-server:
+    image: ${ONM_IMAGE:-onm-server:dev}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    command: ["serve"]
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    # ICMP reachability checks open raw sockets.
+    cap_add: [NET_RAW]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    environment:
+      ONM_ENV: prod
+      ONM_DATA_DIR: /var/lib/onm
+      ONM_LISTEN_HTTPS: ":8443"
+      ONM_LISTEN_HTTP_REDIRECT: ":8080"
+      ONM_LISTEN_MANAGEMENT: ":9100"
+      ONM_TLS_HOSTS: ${ONM_TLS_HOSTS:-localhost,127.0.0.1,::1}
+      ONM_LOG_LEVEL: ${ONM_LOG_LEVEL:-info}
+      ONM_DB_OWNER_DSN_FILE: /run/secrets/db_owner_dsn
+      ONM_DB_APP_DSN_FILE: /run/secrets/db_app_dsn
+      ONM_DB_MAINT_DSN_FILE: /run/secrets/db_maint_dsn
+      ONM_MASTER_KEY_FILE: /run/secrets/master_key
+    secrets:
+      - db_owner_dsn
+      - db_app_dsn
+      - db_maint_dsn
+      - master_key
+    volumes:
+      # data_dir: generated TLS certificate and key.
+      - onm-data:/var/lib/onm
+    ports:
+      # The redirect listener sends browsers to the HTTPS port the server
+      # listens on, so keep the host ports equal to the container ports.
+      - "${ONM_PUBLISH_ADDRESS:-0.0.0.0}:${ONM_HTTPS_PORT:-8443}:8443"
+      - "${ONM_PUBLISH_ADDRESS:-0.0.0.0}:${ONM_HTTP_PORT:-8080}:8080"
+    networks: [backend, frontend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/onm-server", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    stop_grace_period: 20s
+
+networks:
+  # No route out: only onm-server reaches PostgreSQL.
+  backend:
+    internal: true
+  # Published ports and the server's own outbound traffic to devices.
+  frontend: {}
+
+volumes:
+  pgdata: {}
+  onm-data: {}
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  db_owner_password:
+    file: ./secrets/db_owner_password
+  db_app_password:
+    file: ./secrets/db_app_password
+  db_maint_password:
+    file: ./secrets/db_maint_password
+  db_owner_dsn:
+    file: ./secrets/db_owner_dsn
+  db_app_dsn:
+    file: ./secrets/db_app_dsn
+  db_maint_dsn:
+    file: ./secrets/db_maint_dsn
+  master_key:
+    file: ./secrets/master_key
