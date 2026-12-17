@@ -216,6 +216,46 @@ func TestLoopRunsAtStartAndOnTick(t *testing.T) {
 	}
 }
 
+// Cancelling the context given to Start ends the loop as Stop does: no task
+// starts after it.
+func TestLoopEndsWithItsContext(t *testing.T) {
+	d := testdb.New(t)
+	runs := make(chan struct{}, 10)
+	tick := &fakeTicker{ticks: make(chan time.Time)}
+	r, _, _ := newRunner(t, d.App, []maintenance.Task{{Name: "count", Run: func(context.Context, time.Time) (int64, error) {
+		runs <- struct{}{}
+		return 0, nil
+	}}}, time.Now(), tick)
+	ctx, cancel := context.WithCancel(testContext(t))
+	if err := r.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-runs:
+	case <-time.After(30 * time.Second):
+		t.Fatal("no run at start")
+	}
+	cancel()
+	deadline := time.Now().Add(30 * time.Second)
+	for !tick.stopped.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("the loop did not end when its context was cancelled")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	select {
+	case tick.ticks <- time.Now():
+		t.Error("the loop still receives ticks after its context ended")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := r.Stop(testContext(t)); err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 0 {
+		t.Errorf("%d task runs after the context ended", len(runs))
+	}
+}
+
 func partitionNames(t *testing.T, d *testdb.DB, table string) []string {
 	t.Helper()
 	rows, err := d.Admin.Query(testContext(t), `SELECT c.relname::text FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid

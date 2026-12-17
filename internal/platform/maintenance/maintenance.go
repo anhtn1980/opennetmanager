@@ -156,7 +156,7 @@ func (r *Runner) Start(ctx context.Context) error {
 	if r.done != nil {
 		return errors.New("maintenance: already started")
 	}
-	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	ctx, cancel := context.WithCancel(ctx)
 	ticks, stop := r.newTicker(r.interval)
 	r.cancel, r.done = cancel, make(chan struct{})
 	go func(done chan struct{}) {
