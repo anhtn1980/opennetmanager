@@ -1,0 +1,122 @@
+{
+  "table": "vault_entry",
+  "columns": [
+    {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false
+    },
+    {
+      "name": "purpose",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "provider",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "algorithm",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "kek_id",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "wrapped_dek",
+      "type": "bytea",
+      "nullable": true
+    },
+    {
+      "name": "nonce",
+      "type": "bytea",
+      "nullable": true
+    },
+    {
+      "name": "ciphertext",
+      "type": "bytea",
+      "nullable": true
+    },
+    {
+      "name": "external_ref",
+      "type": "text",
+      "nullable": true
+    },
+    {
+      "name": "version",
+      "type": "integer",
+      "nullable": false,
+      "default": "1"
+    },
+    {
+      "name": "rotated_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "ck_vault_entry__material",
+      "type": "check",
+      "definition": "CHECK ((((provider = 'local'::text) AND (ciphertext IS NOT NULL) AND (wrapped_dek IS NOT NULL) AND (nonce IS NOT NULL)) OR ((provider = 'external'::text) AND (external_ref IS NOT NULL))))"
+    },
+    {
+      "name": "ck_vault_entry__provider",
+      "type": "check",
+      "definition": "CHECK ((provider = ANY (ARRAY['local'::text, 'external'::text])))"
+    },
+    {
+      "name": "ck_vault_entry__purpose",
+      "type": "check",
+      "definition": "CHECK ((purpose = ANY (ARRAY['device_credential'::text, 'notification_secret'::text, 'mfa_totp'::text, 'config_unredacted_key'::text, 'plugin_secret'::text])))"
+    },
+    {
+      "name": "ck_vault_entry__version",
+      "type": "check",
+      "definition": "CHECK ((version >= 1))"
+    },
+    {
+      "name": "vault_entry_pkey",
+      "type": "primary_key",
+      "definition": "PRIMARY KEY (id)"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "ix_vault_entry__kek_id",
+      "definition": "CREATE INDEX ix_vault_entry__kek_id ON onm.vault_entry USING btree (kek_id)"
+    },
+    {
+      "name": "vault_entry_pkey",
+      "definition": "CREATE UNIQUE INDEX vault_entry_pkey ON onm.vault_entry USING btree (id)"
+    }
+  ],
+  "amends": [
+    {
+      "table": "app_user",
+      "constraints": [
+        {
+          "name": "fk_app_user__mfa_vault_entry_id",
+          "type": "foreign_key",
+          "definition": "FOREIGN KEY (mfa_vault_entry_id) REFERENCES onm.vault_entry(id) ON DELETE RESTRICT"
+        }
+      ]
+    }
+  ]
+}
