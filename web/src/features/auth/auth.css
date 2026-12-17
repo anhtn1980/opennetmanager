@@ -1,0 +1,92 @@
+/* Auth screens (CARD-M1-43). Uses the shell's theme tokens only. */
+.auth-page {
+  max-width: 26rem;
+  margin: 0 auto;
+}
+
+.auth-page h1 {
+  font-size: 1.4rem;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.auth-form label {
+  font-weight: 600;
+  margin-top: var(--space-2);
+}
+
+.auth-form input {
+  font: inherit;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.auth-form button[type='submit'] {
+  margin-top: var(--space-3);
+}
+
+.auth-help,
+.password-hints {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
+
+.password-hints {
+  padding-left: 0;
+  list-style: none;
+}
+
+.password-hints li::before {
+  content: '○ ';
+}
+
+.password-hints li.met::before {
+  content: '✓ ';
+  color: var(--color-accent);
+}
+
+.auth-error {
+  color: var(--color-danger);
+}
+
+.auth-info {
+  padding: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--color-accent-soft);
+}
+
+.auth-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.account-menu {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.step-up {
+  max-width: 24rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
