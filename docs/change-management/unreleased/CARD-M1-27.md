@@ -1,0 +1,8 @@
+### Added
+- First-run setup service `internal/auth/setup` (CARD-M1-27, SEC-007). There are no default credentials: on a start with no users and setup not completed, `Start` prints a random 256-bit setup token once to the server console, through a plain console writer rather than the structured log, and stores only its SHA-256 digest in the internal setting `setup.token_hash`. `Complete` checks the token in constant time, applies the password policy, creates the admin with role `admin`, and in the same transaction sets `setup.completed` and clears the token; every later call returns `ErrCompleted` (`setup-completed`). Refused attempts are throttled per address and overall, and audited as `setup.failed`; success is audited as `setup.completed`. `Required` answers `SetupStatus.setup_required`.
+- Tests: no migration creates an account or holds a credential; lifecycle with a replaced token on restart, wrong and old tokens, throttling, the password policy, double completion and restart after completion; eight concurrent completions with one winner; a start with an existing user closes setup; neither token nor password appears in clear in any table (`go test -tags integration ./internal/auth/setup/...`).
+
+### Known limitations
+- A restart before setup is completed prints a new token and invalidates the earlier one, because only the digest of a token is kept.
+- The service is not wired yet: calling `Start` at server start and the `getSetupStatus` / `completeSetup` handlers belong to CARD-M1-33.
+- Exactly one concurrent completion wins because the first write of `setup.completed` takes the lock of that key; the user check that follows runs after the lock is held.
