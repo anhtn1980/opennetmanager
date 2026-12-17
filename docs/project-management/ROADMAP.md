@@ -5,7 +5,7 @@ Milestones are ordered by dependency. Dates are set through GitHub issues once e
 ## M0 — Foundation ✅
 Charter, principles, initial architecture, agent conventions.
 
-## M0.5 — Design hardening (current)
+## M0.5 — Design hardening ✅
 **Goal:** specs that are precise enough for multiple agents to implement in parallel.
 | ID | Deliverable | Gate |
 |---|---|---|
@@ -21,7 +21,7 @@ Charter, principles, initial architecture, agent conventions.
 
 **Exit:** all G1 items are approved and the M1 cards are ready.
 
-## M1 — Walking skeleton
+## M1 — Walking skeleton (current: 29 of 50 cards merged on 2026-12-17; see [CURRENT_STATUS.md](CURRENT_STATUS.md))
 Monorepo (`cmd/`, `internal/`, `api/`, `proto/`, `web/`, `sdk/`, `deploy/`), CI (lint, test, license scan, multi-arch build), config + structured logging + `/health` + `/metrics`, PostgreSQL migrations, auth + RBAC + audit, credential vault, OpenAPI server and generated TS client, UI shell with login and i18n (EN/VI), Docker Compose, SNMP simulator fixtures in CI (tier S).
 **Exit:** `docker compose up` → log in → see an empty inventory. CI is green, and the backup/restore runbook is drafted.
 
