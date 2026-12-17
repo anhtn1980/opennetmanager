@@ -1,0 +1,4 @@
+### Added
+- Web UI inventory page (`/inventory`, CARD-M1-44): the empty state of the M1 exit criterion, "No devices yet. Discovery arrives in M2", in English and Vietnamese. It calls no device API, because `listDevices` is an M2 operation (OQ-M1-01).
+- Web UI home page (`/`, the default page after sign-in): the signed-in user's display name and username, and the server version and TLS certificate SHA-256 fingerprint from `getSystemInfo`. A server that reports no fingerprint shows "Not reported"; if `getSystemInfo` fails, the page shows an alert with a retry button. Server strings are rendered as text only (SEC-020).
+- Tests: both pages rendered through the real route table and shell, in both languages; the fingerprint, a missing fingerprint, markup in the version string, a failed `getSystemInfo`, one request per client, and that the inventory page sends no request beyond the session check (`npm test` in `web/`).
