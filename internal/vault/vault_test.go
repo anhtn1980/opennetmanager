@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -380,8 +381,8 @@ func writeKey(t *testing.T, content []byte, mode os.FileMode) string {
 }
 
 func TestLoadMasterKeyFile(t *testing.T) {
-	raw := make([]byte, 32)
-	_, _ = rand.Read(raw)
+	// Fixed bytes, so that no run draws a key whose last byte is a line break.
+	raw := bytes.Repeat([]byte{0x5A, 0xC3}, 16)
 	want, _ := DeriveKey(raw)
 	for _, mode := range []os.FileMode{0o400, 0o600} {
 		k, err := LoadMasterKey(config.MasterKey{File: writeKey(t, raw, mode)}, config.EnvProd)
@@ -389,9 +390,27 @@ func TestLoadMasterKeyFile(t *testing.T) {
 			t.Errorf("mode %04o: %v", mode, err)
 		}
 	}
-	withNewline, err := LoadMasterKey(config.MasterKey{File: writeKey(t, append(slices.Clone(raw), '\n'), 0o400)}, config.EnvProd)
-	if err != nil || withNewline.ID() != want.ID() {
-		t.Errorf("trailing line break: %v", err)
+	// A text key may end with a line break; binary material is used as stored.
+	line := []byte(base64.StdEncoding.EncodeToString(raw))
+	lineKey, _ := DeriveKey(line)
+	for _, ending := range []string{"", "\n", "\r\n"} {
+		k, err := LoadMasterKey(config.MasterKey{File: writeKey(t, append(slices.Clone(line), ending...), 0o400)}, config.EnvProd)
+		if err != nil || k.ID() != lineKey.ID() {
+			t.Errorf("text key ending %q: %v", ending, err)
+		}
+	}
+	for _, last := range []byte{'\n', '\r'} {
+		binary := append(bytes.Repeat([]byte{0xA5}, 31), last)
+		binaryKey, _ := DeriveKey(binary)
+		k, err := LoadMasterKey(config.MasterKey{File: writeKey(t, binary, 0o400)}, config.EnvProd)
+		if err != nil || k.ID() != binaryKey.ID() {
+			t.Errorf("binary key ending in %#x: %v", last, err)
+		}
+	}
+	withBreak := append(bytes.Repeat([]byte{0xA5}, 32), '\n')
+	breakKey, _ := DeriveKey(withBreak)
+	if k, err := LoadMasterKey(config.MasterKey{File: writeKey(t, withBreak, 0o400)}, config.EnvProd); err != nil || k.ID() != breakKey.ID() {
+		t.Errorf("binary key with a final line break was changed: %v", err)
 	}
 	for _, mode := range []os.FileMode{0o640, 0o644, 0o604, 0o444, 0o700, 0o660, 0o200} {
 		if _, err := LoadMasterKey(config.MasterKey{File: writeKey(t, raw, mode)}, config.EnvProd); err == nil {
@@ -403,7 +422,7 @@ func TestLoadMasterKeyFile(t *testing.T) {
 		"empty":     writeKey(t, nil, 0o400),
 		"newline":   writeKey(t, []byte("\n"), 0o400),
 		"short":     writeKey(t, raw[:31], 0o400),
-		"short+nl":  writeKey(t, append(slices.Clone(raw[:31]), '\n'), 0o400),
+		"short+nl":  writeKey(t, append(slices.Clone(line[:31]), '\n'), 0o400),
 		"too large": writeKey(t, bytes.Repeat([]byte{1}, 5000), 0o400),
 		"directory": t.TempDir(),
 	}

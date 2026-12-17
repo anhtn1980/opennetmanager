@@ -15,8 +15,10 @@ const maxKeyFile = 4096
 
 // LoadMasterKey reads the master key named by the configuration and derives
 // its KEK (SEC-013). The file must be a regular file of mode 0400 or 0600
-// owned by the user the server runs as, holding at least 32 bytes; one final
-// line break is ignored, so both raw random bytes and a base64 line work. The
+// owned by the user the server runs as, holding at least 32 bytes. A key
+// written as a line of text (base64 or hex) may end with one line break,
+// which is ignored; raw random bytes are used exactly as stored, even when
+// the last byte happens to be a line break. The
 // environment value is accepted in env=dev only (the configuration loader
 // already warns about it at every start). Errors name the file but never its
 // contents.
@@ -82,9 +84,18 @@ func readKeyFile(path string) ([]byte, error) {
 	return material, nil
 }
 
+// trimLineBreak drops one final line break from a key that is printable
+// ASCII text. Binary material is returned unchanged.
 func trimLineBreak(b []byte) []byte {
-	if bytes.HasSuffix(b, []byte("\r\n")) {
-		return b[:len(b)-2]
+	text := bytes.TrimSuffix(b, []byte("\n"))
+	text = bytes.TrimSuffix(text, []byte("\r"))
+	if len(text) == len(b) {
+		return b
 	}
-	return bytes.TrimSuffix(b, []byte("\n"))
+	for _, c := range text {
+		if c < 0x20 || c > 0x7e {
+			return b
+		}
+	}
+	return text
 }
