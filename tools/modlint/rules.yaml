@@ -103,6 +103,12 @@ composition:
     - internal/auth/store
     - internal/auth/throttle
     - github.com/jackc/pgx/v5
+  internal/app/mount_tokens.go:
+    - internal/api/handlers/tokens
+    - internal/api/httpx
+    - internal/auth/store
+    - internal/auth/token
+    - github.com/jackc/pgx/v5
   internal/app/mount_system.go:
     - internal/api/handlers/system
     - internal/api/httpx
