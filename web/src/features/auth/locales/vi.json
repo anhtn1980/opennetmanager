@@ -1,0 +1,65 @@
+{
+  "fields": {
+    "username": "Tên đăng nhập",
+    "password": "Mật khẩu",
+    "displayName": "Tên hiển thị",
+    "setupToken": "Mã cài đặt",
+    "currentPassword": "Mật khẩu hiện tại",
+    "newPassword": "Mật khẩu mới",
+    "repeatPassword": "Nhập lại mật khẩu mới"
+  },
+  "login": {
+    "title": "Đăng nhập",
+    "submit": "Đăng nhập",
+    "busy": "Đang đăng nhập…",
+    "expired": "Phiên làm việc đã kết thúc. Hãy đăng nhập lại để tiếp tục."
+  },
+  "setup": {
+    "title": "Cài đặt lần đầu",
+    "intro": "Tạo tài khoản quản trị đầu tiên cho máy chủ này.",
+    "tokenHelp": "Khi khởi động, máy chủ đã in một mã cài đặt dùng một lần ra màn hình console. Khởi động lại sẽ in mã mới.",
+    "usernameHelp": "Từ 3 đến 64 ký tự: chữ cái, chữ số, dấu chấm, gạch dưới hoặc gạch nối.",
+    "submit": "Tạo tài khoản quản trị",
+    "busy": "Đang tạo…"
+  },
+  "password": {
+    "title": "Đổi mật khẩu",
+    "submit": "Đổi mật khẩu",
+    "busy": "Đang đổi…",
+    "changed": "Đã đổi mật khẩu. Các phiên đăng nhập khác của bạn đã bị đăng xuất."
+  },
+  "stepUp": {
+    "title": "Xác nhận danh tính",
+    "body": "Thao tác này cần bạn nhập lại mật khẩu.",
+    "submit": "Xác nhận",
+    "cancel": "Huỷ"
+  },
+  "menu": {
+    "changePassword": "Đổi mật khẩu",
+    "signOut": "Đăng xuất"
+  },
+  "hints": {
+    "met": "Đạt:",
+    "notMet": "Chưa đạt:",
+    "length": "Ít nhất 12 ký tự",
+    "notTooLong": "Nhiều nhất 256 ký tự",
+    "notUsername": "Không trùng với tên đăng nhập",
+    "matches": "Hai lần nhập giống nhau"
+  },
+  "errors": {
+    "loginFailed": "Tên đăng nhập hoặc mật khẩu không đúng.",
+    "wrongPassword": "Mật khẩu không đúng.",
+    "throttled": "Bạn đã thử quá nhiều lần. Hãy đợi một lát rồi thử lại.",
+    "throttledFor": "Bạn đã thử quá nhiều lần. Hãy thử lại sau {{seconds}} giây.",
+    "passwordPolicy": "Mật khẩu này không được chấp nhận. Hãy dùng ít nhất 12 ký tự và tránh mật khẩu phổ biến.",
+    "setupToken": "Mã cài đặt không hợp lệ. Hãy sao chép lại từ console của máy chủ; khởi động lại sẽ thay mã.",
+    "setupCompleted": "Việc cài đặt đã hoàn tất. Hãy đăng nhập.",
+    "incomplete": "Hãy điền đủ mọi ô và đạt mọi yêu cầu về mật khẩu, rồi nhập lại mật khẩu.",
+    "invalid": "Máy chủ không chấp nhận biểu mẫu.",
+    "stepUpNotAvailable": "Cách đăng nhập này không xác nhận thao tác bằng mật khẩu được.",
+    "expired": "Phiên làm việc đã kết thúc.",
+    "network": "Không kết nối được máy chủ. Hãy kiểm tra kết nối rồi thử lại.",
+    "unexpected": "Đã có lỗi xảy ra. Hãy thử lại.",
+    "reference": "Mã tham chiếu:"
+  }
+}

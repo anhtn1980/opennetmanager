@@ -1,0 +1,65 @@
+{
+  "fields": {
+    "username": "Username",
+    "password": "Password",
+    "displayName": "Display name",
+    "setupToken": "Setup token",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "repeatPassword": "Repeat the new password"
+  },
+  "login": {
+    "title": "Sign in",
+    "submit": "Sign in",
+    "busy": "Signing in…",
+    "expired": "Your session has ended. Sign in again to continue."
+  },
+  "setup": {
+    "title": "First-time setup",
+    "intro": "Create the first administrator account for this server.",
+    "tokenHelp": "The server printed a one-time setup token to its console when it started. A restart prints a new one.",
+    "usernameHelp": "3 to 64 characters: letters, digits, dot, underscore or hyphen.",
+    "submit": "Create administrator",
+    "busy": "Creating…"
+  },
+  "password": {
+    "title": "Change password",
+    "submit": "Change password",
+    "busy": "Changing…",
+    "changed": "Your password was changed. Your other sessions were signed out."
+  },
+  "stepUp": {
+    "title": "Confirm it is you",
+    "body": "This action needs your password again.",
+    "submit": "Confirm",
+    "cancel": "Cancel"
+  },
+  "menu": {
+    "changePassword": "Change password",
+    "signOut": "Sign out"
+  },
+  "hints": {
+    "met": "Done:",
+    "notMet": "Not yet:",
+    "length": "At least 12 characters",
+    "notTooLong": "At most 256 characters",
+    "notUsername": "Not the same as the username",
+    "matches": "Both entries match"
+  },
+  "errors": {
+    "loginFailed": "The username or password is not correct.",
+    "wrongPassword": "The password is not correct.",
+    "throttled": "Too many attempts. Wait a moment and try again.",
+    "throttledFor": "Too many attempts. Try again in {{seconds}} seconds.",
+    "passwordPolicy": "This password is not allowed. Use at least 12 characters and avoid common passwords.",
+    "setupToken": "The setup token is not valid. Copy it again from the server console; a restart replaces it.",
+    "setupCompleted": "Setup has already been completed. Sign in instead.",
+    "incomplete": "Fill in every field and meet all password hints, then enter the passwords again.",
+    "invalid": "The server did not accept the form.",
+    "stepUpNotAvailable": "This sign-in cannot confirm actions with a password.",
+    "expired": "Your session has ended.",
+    "network": "The server could not be reached. Check the connection and try again.",
+    "unexpected": "Something went wrong. Try again.",
+    "reference": "Reference:"
+  }
+}
