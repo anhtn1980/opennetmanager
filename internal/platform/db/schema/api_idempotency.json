@@ -1,0 +1,79 @@
+{
+  "table": "api_idempotency",
+  "columns": [
+    {
+      "name": "principal_key",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "key",
+      "type": "text",
+      "nullable": false
+    },
+    {
+      "name": "request_hash",
+      "type": "bytea",
+      "nullable": false
+    },
+    {
+      "name": "status",
+      "type": "smallint",
+      "nullable": false
+    },
+    {
+      "name": "response",
+      "type": "jsonb",
+      "nullable": true
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+    },
+    {
+      "name": "expires_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "(now() + '24:00:00'::interval)"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "api_idempotency_pkey",
+      "type": "primary_key",
+      "definition": "PRIMARY KEY (principal_key, key)"
+    },
+    {
+      "name": "ck_api_idempotency__key",
+      "type": "check",
+      "definition": "CHECK (((char_length(key) >= 1) AND (char_length(key) <= 128)))"
+    },
+    {
+      "name": "ck_api_idempotency__principal_key",
+      "type": "check",
+      "definition": "CHECK ((principal_key ~ '^(user|token):[0-9a-f-]{36}$'::text))"
+    },
+    {
+      "name": "ck_api_idempotency__request_hash",
+      "type": "check",
+      "definition": "CHECK ((octet_length(request_hash) = 32))"
+    },
+    {
+      "name": "ck_api_idempotency__status",
+      "type": "check",
+      "definition": "CHECK (((status = 0) OR ((status >= 200) AND (status <= 599))))"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "api_idempotency_pkey",
+      "definition": "CREATE UNIQUE INDEX api_idempotency_pkey ON onm.api_idempotency USING btree (principal_key, key)"
+    },
+    {
+      "name": "ix_api_idempotency__expires_at",
+      "definition": "CREATE INDEX ix_api_idempotency__expires_at ON onm.api_idempotency USING btree (expires_at)"
+    }
+  ]
+}
