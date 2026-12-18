@@ -128,11 +128,11 @@ No residual risk got worse in M1, and no new one is proposed.
 | ID | Gap | Recommendation | Owner |
 |---|---|---|---|
 | G-1 | Branch protection on `main` was off (SEC-082, OQ-M1-06). | Closed: the owner turned it on on 2026-12-18. The API shows `protected: true` and these required checks, all from GitHub Actions: go-lint, go-test, go-build, go-integration, api, web, proto, security-vuln, security-licenses, security-secrets, security-policy, image, compose, runbook, e2e; enforcement level `non_admins`, so admins can bypass. The token used for this review cannot read the protection details, so whether branches must be up to date and whether a review is required were not checked. | Done |
-| G-2 | GitHub private vulnerability reporting is off (SPEC-004 Q11, answered "yes"; SEC-090 is M5 but Q11 asked for now). | Enable it in the repository's security settings. | Owner (repository setting) |
+| G-2 | GitHub private vulnerability reporting was off (SPEC-004 Q11, answered "yes"; SEC-090 is M5 but Q11 asked for now). | Closed: the owner turned it on on 2026-12-18 (GitHub API `private-vulnerability-reporting`: `enabled: true`). | Done |
 | G-3 | The setup token had no time limit while the server kept running (§3.2). | Closed: the owner chose a 24-hour expiry (Q-M1-SEC-1, 2026-12-18); a restart issues a new token. | Done |
 | G-4 | #148 touched auth and vault code without the `gate:G1` label (SEC-088). Its changes were reviewed findings and are covered by tests. | Closed: the owner approved #148 before merge (2026-12-17), which covers the G1 approval; the missing label was added on 2026-12-18, and the PR template's Gate section still asks for it. | Done |
 | G-5 | An automated review on #151 claimed that Compose run as a non-root user cannot read the root-owned secrets directory. CI runs the bootstrap with sudo and Compose as the non-root runner, and passes; the claim was not reproduced. | No change; recheck if an operator reports it. | — |
-| G-6 | SPEC-005 §3.2 says `self` and `stream.subscribe` are "granted to every authenticated principal", which can be read as exempt from an API token's `scopes`. `internal/authz` exempts only `self`, and the CARD-40 contract test expects that. `/stream` is an M2 stub, so nothing depends on it in M1. | Architect to state in SPEC-005 whether a token needs the `stream.subscribe` scope, before M2 builds `/stream`. | Architect |
+| G-6 | SPEC-005 §3.2 says `self` and `stream.subscribe` are "granted to every authenticated principal", which can be read as exempt from an API token's `scopes`. `internal/authz` exempts only `self`, and the CARD-40 contract test expects that. `/stream` is an M2 stub, so nothing depends on it in M1. | Closed: the owner decided on 2026-12-18 that an API token needs `stream.subscribe` in its `scopes` to open `/api/v1/stream`; only `self` is exempt. SPEC-005 §3.2 now says so, matching `internal/authz` and the CARD-40 test. | Done |
 | G-7 | The secrets contract test (CARD-39, #153) drops the new token from its canary set when it reads the create-token response, so an encoded copy of the token in a header or another body field of that response would not be caught. An automated review raised it; no such leak is known. | Closed: the test now scans that response's headers, trailers and every field other than `token` for the token in each canary encoding (plain, hex, URL, JSON, base64, base64url), and `TestTokenOutsideFieldFindsEncodings` proves the check finds planted copies (2026-12-18). | Done |
 
 ## 7. Decision needed (G1)
@@ -140,5 +140,5 @@ No residual risk got worse in M1, and no new one is proposed.
 The owner is asked to:
 1. Accept this evidence as the M1 security gate (SEC-089).
 2. Q-M1-SEC-1 (setup token expiry): answered on 2026-12-18, 24 hours; done.
-3. Turn on private vulnerability reporting (G-2). Branch protection (G-1) was done on 2026-12-18.
-4. Note G-6 for the Architect before M2 starts `/stream`.
+3. Repository settings: branch protection (G-1) and private vulnerability reporting (G-2) were both turned on on 2026-12-18; done.
+4. G-6 (`stream.subscribe` for API tokens): decided on 2026-12-18, a token needs the scope; done.

@@ -91,7 +91,7 @@ request ─► TLS ─► security headers (SEC-017) ─► correlation id ─�
         ─► handler (module service) ─► audit record (x-onm-audit) ─► response (+ETag, X-Correlation-ID)
 ```
 
-Effective permissions = union of the user's role permissions (site-scoped from M5), plus `export` for viewers when `auth.viewer_export` is on; for an API token, intersected with the token's `scopes`. `self` and `stream.subscribe` are granted to every authenticated principal.
+Effective permissions = union of the user's role permissions (site-scoped from M5), plus `export` for viewers when `auth.viewer_export` is on; for an API token, intersected with the token's `scopes`. `self` and `stream.subscribe` are granted to every authenticated user. An API token always has `self`, whatever its `scopes`; it has `stream.subscribe` only when `stream.subscribe` is in its `scopes` (owner decision, 2026-12-18, M1 security evidence G-6).
 
 ### 3.3 Permission catalogue and matrix
 
