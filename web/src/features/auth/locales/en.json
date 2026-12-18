@@ -17,7 +17,7 @@
   "setup": {
     "title": "First-time setup",
     "intro": "Create the first administrator account for this server.",
-    "tokenHelp": "The server printed a one-time setup token to its console when it started. A restart prints a new one.",
+    "tokenHelp": "The server printed a one-time setup token to its console when it started. It expires after 24 hours; a restart prints a new one.",
     "usernameHelp": "3 to 64 characters: letters, digits, dot, underscore or hyphen.",
     "submit": "Create administrator",
     "busy": "Creating…"
@@ -52,7 +52,7 @@
     "throttled": "Too many attempts. Wait a moment and try again.",
     "throttledFor": "Too many attempts. Try again in {{seconds}} seconds.",
     "passwordPolicy": "This password is not allowed. Use at least 12 characters and avoid common passwords.",
-    "setupToken": "The setup token is not valid. Copy it again from the server console; a restart replaces it.",
+    "setupToken": "The setup token is not valid or has expired. Copy it again from the server console, or restart the server for a new one.",
     "setupCompleted": "Setup has already been completed. Sign in instead.",
     "incomplete": "Fill in every field and meet all password hints, then enter the passwords again.",
     "invalid": "The server did not accept the form.",

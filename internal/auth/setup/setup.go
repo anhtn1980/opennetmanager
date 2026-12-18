@@ -2,7 +2,8 @@
 // (CARD-M1-27, SEC-007). There are no default credentials: on a start with no
 // users and setup not completed, the server prints a random token to its
 // console and keeps only its hash. Completing setup with the token creates the
-// admin and disables setup permanently.
+// admin and disables setup permanently. A token expires TokenLifetime after it
+// was issued (Q-M1-SEC-1); restarting the server issues a new one.
 package setup
 
 import (
@@ -52,6 +53,10 @@ const (
 
 // tokenBytes is the entropy of a setup token: 256 bits.
 const tokenBytes = 32
+
+// TokenLifetime is how long a setup token is accepted after it was issued
+// (Q-M1-SEC-1).
+const TokenLifetime = 24 * time.Hour
 
 // hashPrefix marks the stored digest format.
 const hashPrefix = "sha256:"
@@ -131,8 +136,8 @@ func (s *Service) Required(ctx context.Context) (bool, error) {
 }
 
 // Start runs on every server start. While setup is required it issues a new
-// token, which replaces any earlier one, stores only its hash and prints it
-// once to the console. Once a user exists it marks setup completed, clears any
+// token, which replaces any earlier one, stores only its hash and its expiry
+// time and prints it once to the console. Once a user exists it marks setup completed, clears any
 // stored token and prints nothing.
 func (s *Service) Start(ctx context.Context) error {
 	required, err := s.Required(ctx)
@@ -147,10 +152,17 @@ func (s *Service) Start(ctx context.Context) error {
 		return fmt.Errorf("setup: generate token: %w", err)
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
-	if _, err := s.opts.Settings.SetSystem(ctx, nil, settings.SetupTokenHash, digest(token)); err != nil {
+	expires := s.opts.Now().UTC().Add(TokenLifetime).Truncate(time.Second)
+	err = s.opts.Settings.Update(ctx, nil, func(tx *settings.Tx) error {
+		if err := tx.Set(ctx, settings.SetupTokenHash, digest(token)); err != nil {
+			return err
+		}
+		return tx.Set(ctx, settings.SetupTokenExpiresAt, expires.Format(time.RFC3339))
+	})
+	if err != nil {
 		return err
 	}
-	return s.notice(token)
+	return s.notice(token, expires)
 }
 
 // close makes setup permanently unavailable once a user exists.
@@ -163,23 +175,36 @@ func (s *Service) close(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if completed && hash == "" {
+	expires, err := settings.Value[string](ctx, s.opts.Settings, settings.SetupTokenExpiresAt)
+	if err != nil {
+		return err
+	}
+	if completed && hash == "" && expires == "" {
 		return nil
 	}
 	return s.opts.Settings.Update(ctx, nil, func(tx *settings.Tx) error {
 		if err := tx.Set(ctx, settings.SetupCompleted, true); err != nil {
 			return err
 		}
-		return tx.Set(ctx, settings.SetupTokenHash, "")
+		return clearToken(ctx, tx)
 	})
 }
 
-func (s *Service) notice(token string) error {
+// clearToken removes the stored token and its expiry.
+func clearToken(ctx context.Context, tx *settings.Tx) error {
+	if err := tx.Set(ctx, settings.SetupTokenHash, ""); err != nil {
+		return err
+	}
+	return tx.Set(ctx, settings.SetupTokenExpiresAt, "")
+}
+
+func (s *Service) notice(token string, expires time.Time) error {
 	line := strings.Repeat("=", 72)
-	_, err := fmt.Fprintf(s.opts.Console, "\n%s\nOpenNetManager first-run setup\n\n  Setup token: %s\n\n"+
+	_, err := fmt.Fprintf(s.opts.Console, "\n%s\nOpenNetManager first-run setup\n\n  Setup token: %s\n  Expires:     %s\n\n"+
 		"Open the web interface and enter this token to create the first administrator.\n"+
-		"It works once. A restart before setup is completed replaces it with a new token.\n%s\n\n",
-		line, token, line)
+		"It works once, until it expires. Restart the server to get a new token;\n"+
+		"a restart before setup is completed always replaces the old one.\n%s\n\n",
+		line, token, expires.Format(time.RFC3339), line)
 	if err != nil {
 		return fmt.Errorf("setup: print the setup notice: %w", err)
 	}
@@ -220,6 +245,11 @@ func (s *Service) Complete(ctx context.Context, token string, admin Admin, ip ne
 	if stored == "" || subtle.ConstantTimeCompare([]byte(digest(token)), []byte(stored)) != 1 {
 		return store.User{}, s.refusedWith(ctx, ip, "token", ErrTokenInvalid)
 	}
+	if expired, err := s.expired(ctx); err != nil {
+		return store.User{}, err
+	} else if expired {
+		return store.User{}, s.refusedWith(ctx, ip, "expired", ErrTokenInvalid)
+	}
 	email := ""
 	if admin.Email != nil {
 		email = *admin.Email
@@ -238,7 +268,7 @@ func (s *Service) Complete(ctx context.Context, token string, admin Admin, ip ne
 		if err := tx.Set(ctx, settings.SetupCompleted, true); err != nil {
 			return err
 		}
-		if err := tx.Set(ctx, settings.SetupTokenHash, ""); err != nil {
+		if err := clearToken(ctx, tx); err != nil {
 			return err
 		}
 		q := store.On(tx.DB)
@@ -272,6 +302,20 @@ func (s *Service) Complete(ctx context.Context, token string, admin Admin, ip ne
 	}
 	s.limiter.Success(throttleKey)
 	return created, nil
+}
+
+// expired reports whether the stored token is past its expiry time. A token
+// without a readable expiry counts as expired: every start writes one.
+func (s *Service) expired(ctx context.Context) (bool, error) {
+	v, err := settings.Value[string](ctx, s.opts.Settings, settings.SetupTokenExpiresAt)
+	if err != nil {
+		return false, err
+	}
+	expires, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return true, nil
+	}
+	return !s.opts.Now().Before(expires), nil
 }
 
 func (s *Service) refusedWith(ctx context.Context, ip netip.Addr, reason string, refusal error) error {

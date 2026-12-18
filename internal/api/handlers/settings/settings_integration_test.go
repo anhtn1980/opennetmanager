@@ -214,7 +214,7 @@ func TestSettingsVertical(t *testing.T) {
 		t.Fatalf("prefix list %s", w.Body)
 	}
 	expect(t, c.do(call{method: http.MethodGet, path: "/api/v1/settings", cookie: viewer}), http.StatusForbidden, "permission-denied")
-	for _, internal := range []string{"setup.token_hash", "setup.completed", "instance.id", "no.such_key"} {
+	for _, internal := range []string{"setup.token_hash", "setup.token_expires_at", "setup.completed", "instance.id", "no.such_key"} {
 		expect(t, c.do(call{method: http.MethodGet, path: "/api/v1/settings/" + internal, cookie: admin}), http.StatusNotFound, "not-found")
 	}
 

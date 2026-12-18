@@ -176,6 +176,13 @@ func TestSetupLifecycle(t *testing.T) {
 	if got := e.setting(settings.SetupTokenHash); got != digest(first) || strings.Contains(got, first) {
 		t.Fatalf("stored %q, want only the digest", got)
 	}
+	wantExpiry := e.clock.Now().UTC().Add(TokenLifetime).Truncate(time.Second).Format(time.RFC3339)
+	if got := e.setting(settings.SetupTokenExpiresAt); got != wantExpiry {
+		t.Fatalf("expiry %q, want %q", got, wantExpiry)
+	}
+	if !strings.Contains(e.console.String(), "Expires:     "+wantExpiry) {
+		t.Fatalf("notice does not show the expiry: %q", e.console)
+	}
 	if required, err := s.Required(ctx); err != nil || !required {
 		t.Fatalf("required = %v, %v", required, err)
 	}
@@ -215,7 +222,7 @@ func TestSetupLifecycle(t *testing.T) {
 	if err != nil || e.hasher.Verify(adminSecret, string(creds.PasswordHash)) != nil {
 		t.Fatalf("admin password not stored as a hash: %v", err)
 	}
-	if e.setting(settings.SetupCompleted) != "true" || e.setting(settings.SetupTokenHash) != "" {
+	if e.setting(settings.SetupCompleted) != "true" || e.setting(settings.SetupTokenHash) != "" || e.setting(settings.SetupTokenExpiresAt) != "" {
 		t.Fatal("completion did not disable setup")
 	}
 	if required, err := s.Required(ctx); err != nil || required {
@@ -243,6 +250,58 @@ func TestSetupLifecycle(t *testing.T) {
 	secrets.Add("second setup token", second)
 	secrets.Add("admin password", adminSecret)
 	secrets.AssertClean(t, "database", e.dump(ctx))
+}
+
+// TestSetupTokenExpires checks Q-M1-SEC-1: a token is refused from
+// TokenLifetime after it was issued, and a restart issues a new one that works.
+func TestSetupTokenExpires(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	s := e.service()
+	first := e.start(s)
+
+	// At its expiry the token is refused with the same error as a wrong token.
+	e.clock.advance(TokenLifetime)
+	if _, err := s.Complete(ctx, first, admin("admin"), addr); !errors.Is(err, ErrTokenInvalid) {
+		t.Fatalf("expired token: %v", err)
+	}
+	if required, err := s.Required(ctx); err != nil || !required {
+		t.Fatalf("setup no longer required after an expired token: %v, %v", required, err)
+	}
+	var reason string
+	if err := e.db.App.QueryRow(ctx, `SELECT details->>'reason' FROM onm.audit_record WHERE action = 'setup.failed' ORDER BY seq DESC LIMIT 1`).Scan(&reason); err != nil || reason != "expired" {
+		t.Fatalf("audit reason %q, %v; want expired", reason, err)
+	}
+
+	// A restart issues a new token with a new expiry.
+	e.clock.advance(2 * time.Second)
+	s = e.service()
+	second := e.start(s)
+	if second == "" || second == first {
+		t.Fatalf("restart printed %q after %q", second, first)
+	}
+	e.clock.advance(TokenLifetime - time.Minute)
+	if _, err := s.Complete(ctx, second, admin("admin"), addr); err != nil {
+		t.Fatalf("new token before its expiry: %v", err)
+	}
+	if e.setting(settings.SetupTokenExpiresAt) != "" {
+		t.Fatal("completion left the expiry behind")
+	}
+}
+
+// TestTokenWithoutExpiryIsRefused covers a token stored before the expiry
+// existed: it counts as expired until a restart issues a new one.
+func TestTokenWithoutExpiryIsRefused(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	s := e.service()
+	token := e.start(s)
+	if _, err := e.settings.SetSystem(ctx, nil, settings.SetupTokenExpiresAt, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Complete(ctx, token, admin("admin"), addr); !errors.Is(err, ErrTokenInvalid) {
+		t.Fatalf("token without expiry: %v", err)
+	}
 }
 
 // dump returns every row of every table in schema onm as JSON text.

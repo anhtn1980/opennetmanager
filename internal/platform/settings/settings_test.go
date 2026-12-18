@@ -30,7 +30,7 @@ var publicKeys = []string{
 	RetentionAuditMonths, TelemetryUpdateCheck,
 }
 
-var internalKeys = []string{InstanceID, SetupCompleted, SetupTokenHash}
+var internalKeys = []string{InstanceID, SetupCompleted, SetupTokenHash, SetupTokenExpiresAt}
 
 func TestDefaults(t *testing.T) {
 	ctx, s := context.Background(), offline()
