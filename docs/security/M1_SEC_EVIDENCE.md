@@ -62,7 +62,7 @@ Status values: **met**, **partially met**, **not met**. 33 items are M1-tagged i
 | SEC-075 | No published Postgres port; generated secrets; separate roles | 04 (#67), 09 (#64), 46 (#151) | `TestAppPoolRefusesPrivilegedRoles`, `TestAppPoolRefusesDDLRights`, `TestMigrationRevokesTemporary`, `TestRoleGrants` (internal/platform/db); `deploy/compose/check.sh` (no published Postgres port, secrets generated at install). Runs: ci-integration, ci-compose. | met |
 | SEC-080 | Lockfiles; govulncheck, OSV and license scan block on high/critical | 05 (#68), 06 (#91), 07 (#77), 08 (#73) | `security-vuln` and `security-licenses` jobs; `TestVerdicts`, `TestUnratedUncalledGoAdvisoryFails`, `TestExceptions` (tools/ci/vulngate); `security-lockfiles` (tools/ci/check-lockfiles) in `security-policy`. Runs: ci-security. | met |
 | SEC-081 | Base images pinned by digest and minimal | 45 (#85) | `TestDockerfile` (every `FROM` pinned by digest; distroless static runtime); Dependabot `docker` ecosystem in `.github/dependabot.yml` for upstream fixes. Runs: ci-image. | met |
-| SEC-082 | Actions pinned to SHAs, read-only token, no fork secrets, branch protection | 02 (#65), 07 (#77) | `TestCheck`, `TestRepositoryWorkflows` (tools/ci/check-actions-pinned) in `security-policy`; review: every workflow has `permissions: contents: read` and none uses `pull_request_target`. **Branch protection on `main` is off** (GitHub API, 2026-12-17: `protected: false`). See gap G-1. | partially met |
+| SEC-082 | Actions pinned to SHAs, read-only token, no fork secrets, branch protection | 02 (#65), 07 (#77) | `TestCheck`, `TestRepositoryWorkflows` (tools/ci/check-actions-pinned) in `security-policy`; review: every workflow has `permissions: contents: read` and none uses `pull_request_target`. Branch protection on `main` is on since 2026-12-18 (GitHub API `branches/main`: `protected: true`), with all 15 required checks from G-1 set to GitHub Actions and enforced for everyone except admins. See G-1 for what the API did not show. | met |
 | SEC-083 | SBOM for every image build | 45 (#85) | ci-image generates and uploads the SBOM on every build (`make/image.mk`, `deploy/docker/imagecheck`). Runs: ci-image. | met |
 | SEC-085 | Secret scanning in CI; fixtures synthetic | 07 (#77), 11 (#92), 49 (#146) | `security-secrets` job (gitleaks over the full history); `.pre-commit-config.yaml` offers the same hook; `TestVerdict` (tools/ci/secretscan); `make fixture-lint` over the simulator fixtures (part of `make lint`). Runs: ci-security, ci-go. | met |
 | SEC-088 | G1 for auth, RBAC, sessions, vault, scope and plugin-host PRs, citing SEC items | 02 (#65), 50 | Review of the labels and descriptions of every merged M1 PR (§4). All auth, session, RBAC and vault PRs carry `gate:G1` and cite SEC items. #148 (fixes from the M1 review touching auth and vault) was approved by the owner before merge (the owner chose the fixes and said to merge when CI was green, 2026-12-17); only its label was missing, and was added on 2026-12-18 (G-4). The PR template's Gate section keeps the label reminder. | met |
@@ -127,7 +127,7 @@ No residual risk got worse in M1, and no new one is proposed.
 
 | ID | Gap | Recommendation | Owner |
 |---|---|---|---|
-| G-1 | Branch protection on `main` is off (SEC-082, OQ-M1-06). | Turn it on with review and these required checks: go-lint, go-test, go-build, go-integration, api, web, proto, security-vuln, security-licenses, security-secrets, security-policy, image, compose, runbook, e2e. | Owner (repository setting) |
+| G-1 | Branch protection on `main` was off (SEC-082, OQ-M1-06). | Closed: the owner turned it on on 2026-12-18. The API shows `protected: true` and these required checks, all from GitHub Actions: go-lint, go-test, go-build, go-integration, api, web, proto, security-vuln, security-licenses, security-secrets, security-policy, image, compose, runbook, e2e; enforcement level `non_admins`, so admins can bypass. The token used for this review cannot read the protection details, so whether branches must be up to date and whether a review is required were not checked. | Done |
 | G-2 | GitHub private vulnerability reporting is off (SPEC-004 Q11, answered "yes"; SEC-090 is M5 but Q11 asked for now). | Enable it in the repository's security settings. | Owner (repository setting) |
 | G-3 | The setup token had no time limit while the server kept running (§3.2). | Closed: the owner chose a 24-hour expiry (Q-M1-SEC-1, 2026-12-18); a restart issues a new token. | Done |
 | G-4 | #148 touched auth and vault code without the `gate:G1` label (SEC-088). Its changes were reviewed findings and are covered by tests. | Closed: the owner approved #148 before merge (2026-12-17), which covers the G1 approval; the missing label was added on 2026-12-18, and the PR template's Gate section still asks for it. | Done |
@@ -138,7 +138,7 @@ No residual risk got worse in M1, and no new one is proposed.
 ## 7. Decision needed (G1)
 
 The owner is asked to:
-1. Accept this evidence as the M1 security gate (SEC-089), with SEC-082 partially met for the reason in G-1.
+1. Accept this evidence as the M1 security gate (SEC-089).
 2. Q-M1-SEC-1 (setup token expiry): answered on 2026-12-18, 24 hours; done.
-3. Do the two repository settings in G-1 and G-2.
+3. Turn on private vulnerability reporting (G-2). Branch protection (G-1) was done on 2026-12-18.
 4. Note G-6 for the Architect before M2 starts `/stream`.
