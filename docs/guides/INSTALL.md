@@ -48,7 +48,14 @@ docker compose -f deploy/compose/compose.yaml logs onm-server
 ```
 
 - `tls_certificate_sha256`: the fingerprint of the self-signed certificate the server generated.
-- `Setup token: …`: a one-time token for first-run setup. It is printed only to the console, never stored in clear. A restart before setup is complete prints a new token.
+- `Setup token: …`: a one-time token for first-run setup, with the time it expires (`Expires:`, in UTC, 24 hours after the start). It is printed only to the console, never stored in clear. A restart before setup is complete prints a new token.
+
+If the token has expired, the setup page refuses it as invalid. Restart the server to get a new one, then read the log again:
+
+```sh
+docker compose -f deploy/compose/compose.yaml restart onm-server
+docker compose -f deploy/compose/compose.yaml logs onm-server
+```
 
 Open `https://<host>:8443/`. The browser warns about the self-signed certificate: open its details and check that the SHA-256 fingerprint matches the log line before you continue. Enter the setup token and create the first administrator (password at least 12 characters). You are logged in as that administrator; setup cannot run again.
 
@@ -109,7 +116,7 @@ This removes the containers, the database and the generated certificate. The sec
 
 - **Yêu cầu:** Linux amd64 hoặc arm64; cỡ S (tối đa 300 thiết bị mạng) cần 4 vCPU, 8 GB RAM, 100 GB SSD; Docker có Compose v2 và Buildx, cùng `git`, `make`, `openssl`, `sudo`.
 - **Cài đặt:** `make image`, rồi `sudo deploy/compose/bootstrap-secrets.sh` (chạy một lần), rồi `docker compose -f deploy/compose/compose.yaml up -d`. Sao lưu ngay tệp `deploy/compose/secrets/master_key` sang nơi khác, tách khỏi bản sao lưu cơ sở dữ liệu: mất khóa này thì không giải mã được thông tin đăng nhập thiết bị đã lưu.
-- **Đăng nhập lần đầu:** xem `docker compose -f deploy/compose/compose.yaml logs onm-server` để lấy dấu vân tay chứng chỉ (`tls_certificate_sha256`) và mã cài đặt (`Setup token`). Mở `https://<máy chủ>:8443/`, so dấu vân tay chứng chỉ trên trình duyệt với dòng trong log, nhập mã và tạo tài khoản quản trị đầu tiên.
+- **Đăng nhập lần đầu:** xem `docker compose -f deploy/compose/compose.yaml logs onm-server` để lấy dấu vân tay chứng chỉ (`tls_certificate_sha256`) và mã cài đặt (`Setup token`). Mở `https://<máy chủ>:8443/`, so dấu vân tay chứng chỉ trên trình duyệt với dòng trong log, nhập mã và tạo tài khoản quản trị đầu tiên. Mã hết hạn sau 24 giờ (dòng `Expires:`, giờ UTC); nếu đã hết hạn, chạy `docker compose -f deploy/compose/compose.yaml restart onm-server` rồi xem log lại để lấy mã mới.
 - **Thay chứng chỉ tự ký:** đặt chứng chỉ và khóa riêng ngoài kho mã, thêm tệp Compose thứ hai như mục "Replacing the self-signed certificate", và dùng cả hai tệp trong mọi lệnh Compose.
 - **Nâng cấp:** sao lưu trước; migration chỉ chạy tiến. Bản cũ hơn sẽ từ chối khởi động trên cơ sở dữ liệu có migration nó không biết, nên muốn quay lại phải khôi phục bản sao lưu.
 - **Gỡ cài đặt:** `docker compose -f deploy/compose/compose.yaml down --volumes --remove-orphans` xóa dữ liệu; giữ lại khóa chính nếu sau này có thể cần khôi phục.

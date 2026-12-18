@@ -129,11 +129,15 @@ func newFixture(t *testing.T) *fixture {
 	setupToken := c.Secret("setup-token")
 	s := newServer(t, func(ctx context.Context, db *testdb.DB) {
 		// What startSetup does when the server starts: store the digest of a
-		// new token. The token itself is printed only on the console.
+		// new token and its expiry. The token itself is printed only on the
+		// console.
 		value, _ := json.Marshal(setupDigest(setupToken))
-		if _, err := db.App.Exec(ctx, `INSERT INTO onm.setting (key, value) VALUES ('setup.token_hash', $1)
-			ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, value); err != nil {
-			t.Fatal(err)
+		expires, _ := json.Marshal(time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+		for key, v := range map[string][]byte{"setup.token_hash": value, "setup.token_expires_at": expires} {
+			if _, err := db.App.Exec(ctx, `INSERT INTO onm.setting (key, value) VALUES ($1, $2)
+				ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, key, v); err != nil {
+				t.Fatal(err)
+			}
 		}
 	})
 	f := &fixture{s: s, c: c, adminPW: c.Secret("admin-password")}

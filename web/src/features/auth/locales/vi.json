@@ -17,7 +17,7 @@
   "setup": {
     "title": "Cài đặt lần đầu",
     "intro": "Tạo tài khoản quản trị đầu tiên cho máy chủ này.",
-    "tokenHelp": "Khi khởi động, máy chủ đã in một mã cài đặt dùng một lần ra màn hình console. Khởi động lại sẽ in mã mới.",
+    "tokenHelp": "Khi khởi động, máy chủ đã in một mã cài đặt dùng một lần ra màn hình console. Mã hết hạn sau 24 giờ; khởi động lại sẽ in mã mới.",
     "usernameHelp": "Từ 3 đến 64 ký tự: chữ cái, chữ số, dấu chấm, gạch dưới hoặc gạch nối.",
     "submit": "Tạo tài khoản quản trị",
     "busy": "Đang tạo…"
@@ -52,7 +52,7 @@
     "throttled": "Bạn đã thử quá nhiều lần. Hãy đợi một lát rồi thử lại.",
     "throttledFor": "Bạn đã thử quá nhiều lần. Hãy thử lại sau {{seconds}} giây.",
     "passwordPolicy": "Mật khẩu này không được chấp nhận. Hãy dùng ít nhất 12 ký tự và tránh mật khẩu phổ biến.",
-    "setupToken": "Mã cài đặt không hợp lệ. Hãy sao chép lại từ console của máy chủ; khởi động lại sẽ thay mã.",
+    "setupToken": "Mã cài đặt không hợp lệ hoặc đã hết hạn. Hãy sao chép lại từ console của máy chủ, hoặc khởi động lại máy chủ để lấy mã mới.",
     "setupCompleted": "Việc cài đặt đã hoàn tất. Hãy đăng nhập.",
     "incomplete": "Hãy điền đủ mọi ô và đạt mọi yêu cầu về mật khẩu, rồi nhập lại mật khẩu.",
     "invalid": "Máy chủ không chấp nhận biểu mẫu.",

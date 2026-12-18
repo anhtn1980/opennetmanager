@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/anhtn1980/opennetmanager/internal/platform/db/migrations"
 )
@@ -23,12 +24,15 @@ func TestDigestIsFixedLengthAndNotTheToken(t *testing.T) {
 func TestNoticeGoesToTheConsoleOnly(t *testing.T) {
 	var console bytes.Buffer
 	s := &Service{opts: Options{Console: &console}}
-	if err := s.notice("TOKEN-VALUE"); err != nil {
+	if err := s.notice("TOKEN-VALUE", time.Date(2026, 12, 19, 6, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
 	out := console.String()
 	if !strings.Contains(out, "Setup token: TOKEN-VALUE\n") || strings.Contains(out, "{") {
 		t.Fatalf("notice is not a plain console block: %q", out)
+	}
+	if !strings.Contains(out, "Expires:     2026-12-19T06:00:00Z\n") || !strings.Contains(out, "Restart the server to get a new token") {
+		t.Fatalf("notice does not give the expiry and how to renew: %q", out)
 	}
 }
 

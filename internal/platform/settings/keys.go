@@ -18,6 +18,7 @@ const (
 	InstanceID               = "instance.id"
 	SetupCompleted           = "setup.completed"
 	SetupTokenHash           = "setup.token_hash"
+	SetupTokenExpiresAt      = "setup.token_expires_at"
 )
 
 // Audit is kept 13 months at least, configurable upward only (SPEC-001 §3.7).
@@ -56,4 +57,7 @@ func registerPlatform(r *Registry) {
 	})
 	r.Register(Key{Name: SetupCompleted, Schema: openapi3.NewBoolSchema(), Default: false, Internal: true})
 	r.Register(Key{Name: SetupTokenHash, Schema: openapi3.NewStringSchema().WithMaxLength(256), Default: "", Internal: true})
+	// RFC 3339 time after which the setup token is refused; "" when there is
+	// no token (Q-M1-SEC-1).
+	r.Register(Key{Name: SetupTokenExpiresAt, Schema: openapi3.NewStringSchema().WithMaxLength(64), Default: "", Internal: true})
 }

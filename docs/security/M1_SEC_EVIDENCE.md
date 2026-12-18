@@ -87,9 +87,9 @@ SPEC-004 §3.2 drew the data flows before M1 was planned. M1 added four flows th
 
 ### 3.2 Setup token on the console (SEC-007)
 - **Flow:** on first start with no user, the server prints a one-time token to its log; the operator reads `docker compose logs` and enters it in the setup page (B1).
-- **Controls:** only the SHA-256 of the token is stored; a restart replaces it; it works once and setup closes for good in the same transaction that creates the admin (`TestSetupLifecycle`); refused attempts are throttled and audited.
-- **Threat note:** whoever can read the container logs before setup is done can create the first admin. Log access already implies Docker access on the host (assumption A3). The token has no time limit while the server keeps running.
-- **Owner decision needed:** see open question Q-M1-SEC-1 (§6): add an expiry (for example 24 h, then a restart issues a new token)?
+- **Controls:** only the SHA-256 of the token is stored; a restart replaces it; it works once and setup closes for good in the same transaction that creates the admin (`TestSetupLifecycle`); refused attempts are throttled and audited. The token expires 24 hours after it is issued and a restart issues a new one (`TestSetupTokenExpires`, `TestTokenWithoutExpiryIsRefused`).
+- **Threat note:** whoever can read the container logs before setup is done can create the first admin. Log access already implies Docker access on the host (assumption A3). The expiry limits how long a token left in old logs stays usable.
+- **Owner decision:** Q-M1-SEC-1 answered on 2026-12-18: expire after 24 hours. Implemented in the setup token expiry PR; INSTALL.md says how to get a new token.
 
 ### 3.3 TLS bootstrap (SEC-016, RR-07)
 - **Flow:** first start with no operator certificate generates a self-signed key pair in the data volume and logs its SHA-256 fingerprint; the browser connects over B1 and the user must accept the certificate.
@@ -129,7 +129,7 @@ No residual risk got worse in M1, and no new one is proposed.
 |---|---|---|---|
 | G-1 | Branch protection on `main` is off (SEC-082, OQ-M1-06). | Turn it on with review and these required checks: go-lint, go-test, go-build, go-integration, api, web, proto, security-vuln, security-licenses, security-secrets, security-policy, image, compose, runbook, e2e. | Owner (repository setting) |
 | G-2 | GitHub private vulnerability reporting is off (SPEC-004 Q11, answered "yes"; SEC-090 is M5 but Q11 asked for now). | Enable it in the repository's security settings. | Owner (repository setting) |
-| G-3 | The setup token has no time limit while the server keeps running (§3.2). | Open question Q-M1-SEC-1: expire it after 24 h. Small change in CARD-27's package if accepted; spec text by the Architect. | Owner decides; Architect |
+| G-3 | The setup token had no time limit while the server kept running (§3.2). | Closed: the owner chose a 24-hour expiry (Q-M1-SEC-1, 2026-12-18); a restart issues a new token. | Done |
 | G-4 | #148 touched auth and vault code without the `gate:G1` label (SEC-088). Its changes were reviewed findings and are covered by tests. | Add the label to #148 for the record, and keep the label check in the PR template. | Owner or Reporter |
 | G-5 | An automated review on #151 claimed that Compose run as a non-root user cannot read the root-owned secrets directory. CI runs the bootstrap with sudo and Compose as the non-root runner, and passes; the claim was not reproduced. | No change; recheck if an operator reports it. | — |
 | G-6 | SPEC-005 §3.2 says `self` and `stream.subscribe` are "granted to every authenticated principal", which can be read as exempt from an API token's `scopes`. `internal/authz` exempts only `self`, and the CARD-40 contract test expects that. `/stream` is an M2 stub, so nothing depends on it in M1. | Architect to state in SPEC-005 whether a token needs the `stream.subscribe` scope, before M2 builds `/stream`. | Architect |
@@ -139,6 +139,6 @@ No residual risk got worse in M1, and no new one is proposed.
 
 The owner is asked to:
 1. Accept this evidence as the M1 security gate (SEC-089), with SEC-082 and SEC-088 partially met for the reasons in G-1 and G-4.
-2. Answer Q-M1-SEC-1 (setup token expiry) or defer it.
+2. Q-M1-SEC-1 (setup token expiry): answered on 2026-12-18, 24 hours; done.
 3. Do the two repository settings in G-1 and G-2.
 4. Note G-6 for the Architect before M2 starts `/stream`.

@@ -125,14 +125,19 @@ func request(t *testing.T, token, password string, site map[string]string) strin
 // startSetup seeds a setup token and starts the server on db.
 func startSetup(t *testing.T, ctx context.Context, db *testdb.DB) (client, string) {
 	t.Helper()
-	// The server prints the token on start and keeps only its digest. The
-	// digest is seeded here because this package may not import the setup
-	// service; the start itself is tested in internal/app.
+	// The server prints the token on start and keeps only its digest and
+	// expiry. They are seeded here because this package may not import the
+	// setup service; the start itself is tested in internal/app.
 	token := randomToken(t)
 	sum := sha256.Sum256([]byte(token))
-	if _, err := db.Owner.Exec(ctx, `INSERT INTO onm.setting (key, value) VALUES ('setup.token_hash', to_jsonb($1::text))
-		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, "sha256:"+hex.EncodeToString(sum[:])); err != nil {
-		t.Fatal(err)
+	for key, value := range map[string]string{
+		"setup.token_hash":       "sha256:" + hex.EncodeToString(sum[:]),
+		"setup.token_expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+	} {
+		if _, err := db.Owner.Exec(ctx, `INSERT INTO onm.setting (key, value) VALUES ($1, to_jsonb($2::text))
+			ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, key, value); err != nil {
+			t.Fatal(err)
+		}
 	}
 	cfg := &config.Config{
 		Env:     config.EnvTest,
