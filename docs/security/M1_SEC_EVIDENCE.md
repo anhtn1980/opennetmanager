@@ -2,7 +2,7 @@
 
 - **Card:** CARD-M1-50 (SPEC-004 SEC-089, §7 acceptance)
 - **Status:** awaiting owner sign-off (G1). This document is the M1 security gate.
-- **Reviewed commit:** `main` at `@@MAIN_SHA@@`, after every other M1 card merged.
+- **Reviewed commit:** `main` at `63e0625`, after every other M1 card merged.
 - **Reviewer role:** this card reviews; it implements nothing. Gaps go to the owner or the Architect (§4). SPEC-004 is not edited here.
 
 ## 1. How the evidence was collected
@@ -11,17 +11,18 @@
 
 **CI runs on the reviewed commit** (push to `main`):
 
-| Workflow | Jobs | Run |
-|---|---|---|
-| ci-go | go-lint, go-test (unit and contract), go-build | @@RUN_ci-go@@ |
-| ci-integration | go-integration (PostgreSQL 16 via testcontainers) | @@RUN_ci-integration@@ |
-| ci-api | api (OpenAPI lint, codegen, permission list check) | @@RUN_ci-api@@ |
-| ci-web | web (eslint incl. SEC-020 rule, vitest, build) | @@RUN_ci-web@@ |
-| ci-security | security-vuln, security-licenses, security-secrets, security-policy | @@RUN_ci-security@@ |
-| ci-image | image (build, SBOM, image scan, hardening check) | @@RUN_ci-image@@ |
-| ci-compose | compose (reference deployment up, checks) | @@RUN_ci-compose@@ |
-| ci-runbook | runbook (backup, restore and wrong-key smoke test) | @@RUN_ci-runbook@@ |
-| ci-e2e | e2e (Playwright on the Compose stack, outbound traffic blocked) | @@RUN_ci-e2e@@ |
+| Workflow | Jobs | Run | Result |
+|---|---|---|---|
+| ci-go | go-lint, go-test (unit and contract), go-build | [50231895033](https://github.com/anhtn1980/opennetmanager/actions/runs/50231895033) | success |
+| ci-integration | go-integration (PostgreSQL 16 via testcontainers) | [50231894896](https://github.com/anhtn1980/opennetmanager/actions/runs/50231894896) | success |
+| ci-api | api (OpenAPI lint, codegen, permission list check) | [50231894932](https://github.com/anhtn1980/opennetmanager/actions/runs/50231894932) | success |
+| ci-web | web (eslint incl. SEC-020 rule, vitest, build) | [50231894863](https://github.com/anhtn1980/opennetmanager/actions/runs/50231894863) | success |
+| ci-security | security-vuln, security-licenses, security-secrets, security-policy | [50231894895](https://github.com/anhtn1980/opennetmanager/actions/runs/50231894895) | success |
+| ci-image | image (build, SBOM, image scan, hardening check) | [50231894860](https://github.com/anhtn1980/opennetmanager/actions/runs/50231894860) | success |
+| ci-compose | compose (reference deployment up, checks) | [50231894788](https://github.com/anhtn1980/opennetmanager/actions/runs/50231894788) | success |
+| ci-proto | proto (buf lint, generated code check, build, test, breaking check) | [50231894892](https://github.com/anhtn1980/opennetmanager/actions/runs/50231894892) | success |
+| ci-runbook | runbook (backup, restore and wrong-key smoke test) | [50231895009](https://github.com/anhtn1980/opennetmanager/actions/runs/50231895009) | success |
+| ci-e2e | e2e (Playwright on the Compose stack, outbound traffic blocked) | [50231894877](https://github.com/anhtn1980/opennetmanager/actions/runs/50231894877) | success |
 
 **Local run** on `69367c7` (2026-12-17, PostgreSQL 16 local): `go test -count=1 -json` with no tag, `-tags contract` and `-tags integration` over `./...`. All three exited 0; 432 top-level tests passed. One test was skipped: `tools/ci/secretscan TestProbes` needs the gitleaks binary, which the `security-secrets` CI job has. `tools/apigen` is its own Go module and runs in `ci-api`, not in this local run.
 
