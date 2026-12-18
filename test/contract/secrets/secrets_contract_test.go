@@ -9,12 +9,14 @@ package secrets_test
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -98,6 +100,93 @@ func (f *fixture) send(where string, in call) *httptest.ResponseRecorder {
 	r := f.s.do(in)
 	f.scan(where, r)
 	return r
+}
+
+// tokenOutsideField reports where the createOwnToken response w shows token
+// other than as the value of its top-level token field: in a header or
+// trailer, or in any other body field, in each encoding the canary package
+// searches for (plain, hex, URL, JSON, base64 and base64url).
+func tokenOutsideField(t *testing.T, token string, w *httptest.ResponseRecorder) []string {
+	t.Helper()
+	only := canary.NewSet()
+	only.Add("api-token", token)
+	var found []string
+	r := w.Result()
+	var head strings.Builder
+	for _, h := range []http.Header{r.Header, r.Trailer} {
+		if err := h.Write(&head); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, l := range only.Scan([]byte(head.String())) {
+		found = append(found, "headers: "+l.String())
+	}
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("createOwnToken body is not a JSON object: %v", err)
+	}
+	if want, _ := json.Marshal(token); string(body["token"]) != string(want) {
+		t.Errorf("createOwnToken token field is %s, want the token value", body["token"])
+	}
+	delete(body, "token")
+	for _, name := range slices.Sorted(maps.Keys(body)) {
+		for _, l := range only.Scan(body[name]) {
+			found = append(found, "field "+name+": "+l.String())
+		}
+	}
+	return found
+}
+
+// TestTokenOutsideFieldFindsEncodings proves the createOwnToken check is not
+// blind: a response that carries the token only in its token field is clean,
+// and copies in a header or another field, nested or not, in several
+// encodings, are each reported (G-7 of the M1 security evidence).
+func TestTokenOutsideFieldFindsEncodings(t *testing.T) {
+	token := canary.NewSet().APIToken()
+	// Headers count only when set before the status is written.
+	clean := func(extra ...string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Location", "/api/v1/auth/tokens/"+uuid.NewString())
+		for i := 0; i+1 < len(extra); i += 2 {
+			w.Header().Set(extra[i], extra[i+1])
+		}
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": uuid.NewString(), "name": "contract canary", "token": token})
+		return w
+	}
+	if found := tokenOutsideField(t, token, clean()); len(found) > 0 {
+		t.Fatalf("a clean response is reported: %v", found)
+	}
+	b64 := base64.StdEncoding.EncodeToString([]byte(token))
+	cases := map[string]func() *httptest.ResponseRecorder{
+		"header base64": func() *httptest.ResponseRecorder { return clean("X-Debug", b64) },
+		"header hex":    func() *httptest.ResponseRecorder { return clean("Etag", hex.EncodeToString([]byte(token))) },
+		"field url": func() *httptest.ResponseRecorder {
+			w := httptest.NewRecorder()
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"token": token, "href": "/x?t=" + url.QueryEscape(token)})
+			return w
+		},
+		"nested field base64url": func() *httptest.ResponseRecorder {
+			w := httptest.NewRecorder()
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"token": token,
+				"meta": map[string]string{"k": base64.URLEncoding.EncodeToString([]byte("xy" + token))}})
+			return w
+		},
+		"field plain": func() *httptest.ResponseRecorder {
+			w := httptest.NewRecorder()
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"token": token, "prefix": token})
+			return w
+		},
+	}
+	for name, build := range cases {
+		if found := tokenOutsideField(t, token, build()); len(found) == 0 {
+			t.Errorf("%s: the copy of the token is not reported", name)
+		}
+	}
 }
 
 // loginAdmin starts a new administrator session and steps it up.
@@ -202,22 +291,9 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal("the canary scan does not find the token in the createOwnToken response")
 	}
 	scanWith(t, c.Without(created.Token), "createOwnToken", r)
-	// The value may appear in the token field only.
-	var body map[string]any
-	if err := json.Unmarshal(r.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	delete(body, "token")
-	rest, _ := json.Marshal(body)
-	if strings.Contains(string(rest), created.Token) {
-		t.Error("createOwnToken shows the token value outside its x-onm-secret-once field")
-	}
-	for name, values := range r.Header() {
-		for _, v := range values {
-			if strings.Contains(v, created.Token) {
-				t.Errorf("createOwnToken shows the token value in header %s", name)
-			}
-		}
+	// The value may appear in the token field only, in any encoding.
+	for _, leak := range tokenOutsideField(t, created.Token, r) {
+		t.Errorf("createOwnToken shows the token value outside its x-onm-secret-once field: %s", leak)
 	}
 
 	r = f.send("listSites (token)", call{method: http.MethodGet, path: "/api/v1/sites", bearer: f.token})
